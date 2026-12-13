@@ -1,0 +1,12 @@
+---
+# ansible-lint settings. CI runs `ansible-lint` from this directory.
+# Profiles go min < basic < moderate < safety < shared < production;
+# production is the strictest built-in set.
+profile: production
+# bootstrap.yml targets one host named on the command line (run-bootstrap.sh);
+# give the syntax check a placeholder.
+extra_vars:
+  target_hostname: placeholder
+# Files that are not Ansible content.
+exclude_paths:
+  - .cache/

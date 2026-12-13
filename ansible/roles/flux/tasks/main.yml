@@ -16,18 +16,18 @@
 
 - name: Check the SOPS age key exists on this machine
   ansible.builtin.stat:
-    path: "{{ sops_age_key_file }}"
+    path: "{{ flux_sops_age_key_file }}"
   delegate_to: localhost
   become: false
-  register: age_key
+  register: flux_age_key
 
 - name: Stop if the age key is missing
   ansible.builtin.assert:
-    that: age_key.stat.exists
+    that: flux_age_key.stat.exists
     fail_msg: >-
-      No age key at {{ sops_age_key_file }}. Create one with
+      No age key at {{ flux_sops_age_key_file }}. Create one with
       `age-keygen -pq=false -o .secrets/age.agekey` (docs/setup.md), or set
-      sops_age_key_file in inventory.yml.
+      flux_sops_age_key_file in inventory.yml.
     quiet: true
 
 # When Traefik is added to k3s_disable on an existing cluster, k3s uninstalls
@@ -39,8 +39,8 @@
   ansible.builtin.command: >-
     k3s kubectl -n kube-system get helmchart traefik traefik-crd
     --ignore-not-found -o name
-  register: bundled_traefik
-  until: bundled_traefik.stdout == ""
+  register: flux_bundled_traefik
+  until: flux_bundled_traefik.stdout == ""
   retries: 60
   delay: 10
   changed_when: false
@@ -88,9 +88,9 @@
     | k3s kubectl apply -f -
   args:
     executable: /bin/bash
-    stdin: "{{ lookup('file', sops_age_key_file) }}"
-  register: sops_secret
-  changed_when: "'unchanged' not in sops_secret.stdout"
+    stdin: "{{ lookup('file', flux_sops_age_key_file) }}"
+  register: flux_sops_secret
+  changed_when: "'unchanged' not in flux_sops_secret.stdout"
   no_log: true
 
 - name: Point Flux at the repository

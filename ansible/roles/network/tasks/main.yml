@@ -17,15 +17,15 @@
 
 - name: Compare staged config with the live one
   ansible.builtin.command: cmp -s /etc/netplan-staged.yaml {{ network_netplan_file }}
-  register: netplan_diff
+  register: network_netplan_diff
   changed_when: false
   failed_when: false
 
 - name: Apply the new config with automatic rollback
-  when: netplan_diff.rc != 0
+  when: network_netplan_diff.rc != 0
   block:
     # Runs detached on the node, so it survives this SSH connection dropping.
-    - name: Start safe apply ({{ network_confirm_timeout }}s to confirm)
+    - name: Start safe apply with rollback unless confirmed, timeout in seconds {{ network_confirm_timeout }}
       ansible.builtin.command: >-
         systemd-run --unit=netplan-safe-apply --collect
         /usr/local/sbin/netplan-safe-apply /etc/netplan-staged.yaml
@@ -50,11 +50,11 @@
     dest: "/etc/systemd/system/{{ item }}"
     mode: '0644'
   loop: [net-watchdog.service, net-watchdog.timer]
-  register: watchdog_units
+  register: network_watchdog_units
 
 - name: Enable the watchdog timer
   ansible.builtin.systemd:
     name: net-watchdog.timer
     enabled: "{{ network_watchdog }}"
     state: "{{ 'started' if network_watchdog else 'stopped' }}"
-    daemon_reload: "{{ watchdog_units.changed }}"
+    daemon_reload: "{{ network_watchdog_units.changed }}"

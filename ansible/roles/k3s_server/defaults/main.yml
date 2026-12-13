@@ -1,4 +1,4 @@
 ---
 # How long Kubernetes waits before moving pods off a node that stopped
 # responding. The upstream default is 300 seconds; 30 makes failover quick.
-k3s_failover_seconds: 30
+k3s_failover_seconds: 30  # noqa: var-naming[no-role-prefix]

@@ -6,8 +6,8 @@
     name: "{{ item | basename | splitext | first }}"
     shell: /bin/bash
     groups: sudo
-    append: yes
-    create_home: yes
+    append: true
+    create_home: true
     state: present
   with_fileglob:
     - "pubkeys/*.pub"

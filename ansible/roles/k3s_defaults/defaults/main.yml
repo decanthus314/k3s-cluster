@@ -1,15 +1,17 @@
 ---
 # Settings shared by the k3s roles. Override any of them in inventory.yml.
+# They are named k3s_* rather than after one role because several roles and
+# the inventory use them (hence the noqa comments for ansible-lint).
 
 # k3s release to install. See https://github.com/k3s-io/k3s/releases
 # Changing it and rerunning run-site.sh upgrades the cluster; go one minor version at a time.
-k3s_version: v1.37.3+k3s1
+k3s_version: v1.37.3+k3s1  # noqa: var-naming[no-role-prefix]
 
 # k3s built-in add-ons to turn off:
 #   local-storage: node-local volumes pin pods to one node; data goes on the NAS instead
 #   servicelb:     replaced by MetalLB, which gives LoadBalancer services a floating IP
 #   traefik:       replaced by Traefik from its upstream chart, installed by Flux
-k3s_disable:
+k3s_disable:  # noqa: var-naming[no-role-prefix]
   - local-storage
   - servicelb
   - traefik

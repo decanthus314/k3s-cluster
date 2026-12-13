@@ -1,0 +1,81 @@
+---
+# Checks every pull request and every push to main without touching the
+# cluster. Flux deploys whatever reaches main, so these run before it does.
+# Make them required in the branch rules for main (see docs/operations.md).
+name: validate
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+# Read-only token: these jobs never write to the repository.
+permissions:
+  contents: read
+
+# A newer push to the same branch cancels the run it replaces.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  kubernetes:
+    name: Kubernetes manifests
+    runs-on: ubuntu-24.04
+    steps:
+      # Actions are pinned to a commit, not a tag: tags can be moved.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install tools (pinned versions and checksums)
+        run: bash scripts/install-ci-tools.sh "$HOME/.local/bin"
+      - name: Build, substitute, schema-check, render charts, check secrets
+        run: bash scripts/validate-kubernetes.sh
+
+  ansible:
+    name: Ansible
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: ansible
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.13"
+      - name: Install ansible-lint and collections
+        run: |
+          pip install ansible-lint==26.11.1
+          ansible-galaxy collection install -r requirements.yml
+      - name: ansible-lint (production profile)
+        run: ansible-lint
+
+  yaml:
+    name: YAML style
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.13"
+      - run: pip install yamllint==1.38.0
+      - name: yamllint (settings in .yamllint)
+        run: yamllint --strict .
+
+  secrets:
+    name: Secret scan
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          # Full history: a secret deleted in a later commit is still in git.
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Install tools (pinned versions and checksums)
+        run: bash scripts/install-ci-tools.sh "$HOME/.local/bin"
+      - name: gitleaks over every commit
+        run: gitleaks git --redact --verbose .

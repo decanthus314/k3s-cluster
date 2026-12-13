@@ -113,6 +113,8 @@ without single points of failure.
 ```
 run-site.sh              builds or updates the machines, k3s and Flux; safe to rerun
 run-bootstrap.sh         first-time setup of one fresh Ubuntu node
+.github/workflows/       CI: validates every pull request before Flux can deploy it
+scripts/                 the CI checks, runnable locally (docs/operations.md)
 inventory.example.yml    template for your machines, NAS and fork: copy to inventory.yml
 ansible/                 the machines: everything below the cluster (run from here)
   ansible.cfg            Ansible settings; found because the scripts cd here
@@ -300,7 +302,8 @@ backups, troubleshooting) are in [docs/operations.md](docs/operations.md).
 - Three servers with embedded etcd for a highly available control plane.
 - Longhorn: replicated storage on the nodes' own disks, removing the NAS as
   a single point of failure for some volumes.
-- Renovate: pull requests whenever a pinned chart or image has a new version.
+- Renovate: pull requests whenever a pinned chart, image, tool or action has a
+  new version, each one checked by CI before you merge it.
 - Let Flux manage itself: commit its install manifests (`flux install --export`)
   under `kubernetes/flux/` so Flux upgrades from git like everything else, with
   Ansible installing it only the first time. That is what `flux bootstrap`

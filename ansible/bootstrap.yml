@@ -7,7 +7,7 @@
 
 - name: Setup Dynamic Host
   hosts: localhost
-  gather_facts: no
+  gather_facts: false
 
   tasks:
     - name: Dynamically configure target host for initial connection
@@ -18,8 +18,8 @@
 
 - name: Bootstrap Node
   hosts: "{{ target_hostname }}"
-  gather_facts: yes
-  become: yes
+  gather_facts: true
+  become: true
   vars:
     # Public half of the key in ansible.cfg (private_key_file).
     ansible_public_key_file: "{{ lookup('env', 'HOME') }}/.ssh/ansible_key.pub"
@@ -34,9 +34,9 @@
         name: ansible
         shell: /bin/bash
         groups: sudo
-        append: yes
+        append: true
         state: present
-        create_home: yes
+        create_home: true
 
     - name: Set passwordless sudo for 'ansible' user
       ansible.builtin.copy:
@@ -54,11 +54,13 @@
 
     - name: Run apt update and upgrade
       ansible.builtin.apt:
-        update_cache: yes
+        update_cache: true
         upgrade: full
 
     - name: Reboot to apply hostname, kernel updates and reserved IP
       ansible.builtin.reboot:
         msg: "Rebooting for bootstrap configuration to take effect."
         post_reboot_delay: 20
-      ignore_errors: true
+      # The node comes back at its reserved address, not the one Ansible
+      # connected to, so waiting for it to return always times out here.
+      failed_when: false

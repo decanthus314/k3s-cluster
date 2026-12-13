@@ -157,6 +157,40 @@ The token has full control (`kubernetes/apps/headlamp/admin.yaml`), but
 changes to anything Flux manages are put back at its next pass: use it to
 look, read logs and restart things, and change the desired state in git.
 
+## Checks before merge (CI)
+
+Flux deploys whatever reaches `main`, so every pull request and every push to
+`main` runs `.github/workflows/validate.yml` first. None of it needs the cluster:
+
+| Job | What it catches |
+|---|---|
+| Kubernetes manifests | Folders that do not build; a `${VAR}` that Ansible does not provide; fields that do not match the Kubernetes or CRD schema (typos like `replica:`); HelmReleases whose chart version or values do not render; Secrets that are not SOPS-encrypted |
+| Ansible | `ansible-lint` with the strictest built-in profile (`production`), including a syntax check of every playbook |
+| YAML style | `yamllint` on everything outside `ansible/` |
+| Secret scan | `gitleaks` over every commit in history: keys, tokens and passwords in any file, even ones deleted later |
+
+Run the same checks before pushing:
+
+```bash
+bash scripts/install-ci-tools.sh             # once: pinned tools into ~/.local/bin
+bash scripts/validate-kubernetes.sh
+(cd ansible && ansible-lint)                  # pip install ansible-lint
+yamllint --strict .                           # pip install yamllint
+gitleaks git --redact .
+```
+
+**Make the checks mandatory.** In GitHub: Settings > Rules > Rulesets > New
+branch ruleset, target the default branch, and enable "Require a pull request
+before merging" and "Require status checks to pass" with the four jobs above
+(they appear in the list after the workflow has run once). Also turn on
+Settings > Advanced Security > Secret Protection and push protection, which
+blocks known token formats at `git push`, before CI even runs.
+
+**Pinning.** Tool versions and their SHA-256 checksums are in
+`scripts/install-ci-tools.sh`; GitHub actions are pinned to commit SHAs in
+the workflow; the CRD schema catalog to a commit in `validate-kubernetes.sh`.
+Changing any of them is a deliberate, reviewable edit.
+
 ## Secrets
 
 Kubernetes Secrets are committed encrypted with SOPS. Name the file

@@ -12,7 +12,7 @@
     src: config.yaml.j2
     dest: /etc/rancher/k3s/config.yaml
     mode: '0600'
-  register: k3s_config
+  register: k3s_server_config
 
 - name: Download the k3s install script
   ansible.builtin.get_url:
@@ -22,7 +22,7 @@
 
 - name: Check installed k3s version
   ansible.builtin.command: k3s --version
-  register: k3s_installed
+  register: k3s_server_installed
   changed_when: false
   failed_when: false
 
@@ -32,20 +32,20 @@
   environment:
     INSTALL_K3S_VERSION: "{{ k3s_version }}"
     INSTALL_K3S_EXEC: server
-  when: k3s_version not in (k3s_installed.stdout | default(''))
-  register: k3s_install
+  when: k3s_version not in (k3s_server_installed.stdout | default(''))
+  register: k3s_server_install
   changed_when: true
 
 - name: Restart k3s when its config changed
   ansible.builtin.systemd:
     name: k3s
     state: restarted
-  when: k3s_config.changed and k3s_install is skipped
+  when: k3s_server_config.changed and k3s_server_install is skipped
 
 - name: Wait for this node to be Ready
   ansible.builtin.command: k3s kubectl get node {{ inventory_hostname }} -o jsonpath='{.status.conditions[?(@.type=="Ready")].status}'
-  register: node_ready
-  until: node_ready.stdout == "True"
+  register: k3s_server_node_ready
+  until: k3s_server_node_ready.stdout == "True"
   retries: 30
   delay: 5
   changed_when: false
@@ -54,24 +54,24 @@
 - name: Read the join token
   ansible.builtin.slurp:
     src: /var/lib/rancher/k3s/server/node-token
-  register: k3s_token_file
+  register: k3s_server_token_file
   no_log: true
 
 - name: Remember the join token for the agents
   ansible.builtin.set_fact:
-    k3s_token: "{{ k3s_token_file.content | b64decode | trim }}"
+    k3s_server_token: "{{ k3s_server_token_file.content | b64decode | trim }}"
   no_log: true
 
 # A kubeconfig for your machine, pointed at the server instead of 127.0.0.1.
 - name: Read the admin kubeconfig
   ansible.builtin.slurp:
     src: /etc/rancher/k3s/k3s.yaml
-  register: kubeconfig
+  register: k3s_server_kubeconfig
   no_log: true
 
 - name: Save kubeconfig to the repo (gitignored)
   ansible.builtin.copy:
-    content: "{{ kubeconfig.content | b64decode | replace('127.0.0.1', ansible_host) | replace(': default', ': homelab') }}"
+    content: "{{ k3s_server_kubeconfig.content | b64decode | replace('127.0.0.1', ansible_host) | replace(': default', ': homelab') }}"
     dest: "{{ playbook_dir | dirname }}/kubeconfig"
     mode: '0600'
   delegate_to: localhost

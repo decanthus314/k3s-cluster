@@ -1,0 +1,18 @@
+---
+# yamllint settings for the YAML outside ansible/ (ansible-lint checks that).
+extends: default
+rules:
+  # Kubernetes manifests commonly omit the leading '---'.
+  document-start: disable
+  # Long URLs and descriptions are clearer unwrapped.
+  line-length:
+    max: 160
+  comments:
+    min-spaces-from-content: 1
+  truthy:
+    # GitHub Actions uses the key "on:".
+    check-keys: false
+ignore:
+  # Written by sops: long encrypted values, not hand-edited.
+  - "*.sops.yaml"
+  - ansible/

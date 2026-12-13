@@ -14,4 +14,4 @@ flux_git_interval: 1m
 
 # age private key that decrypts SOPS secrets. It is copied into the cluster as
 # the sops-age Secret. Gitignored; keep a copy in your password manager.
-sops_age_key_file: "{{ playbook_dir | dirname }}/.secrets/age.agekey"
+flux_sops_age_key_file: "{{ playbook_dir | dirname }}/.secrets/age.agekey"

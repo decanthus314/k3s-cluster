@@ -6,16 +6,16 @@
 - name: Check for Docker
   ansible.builtin.stat:
     path: /usr/bin/dockerd
-  register: dockerd
+  register: docker_removal_dockerd
 
 - name: Remove Docker
-  when: dockerd.stat.exists
+  when: docker_removal_dockerd.stat.exists
   block:
     - name: Leave any Docker Swarm
       ansible.builtin.command: docker swarm leave --force
-      register: leave
+      register: docker_removal_leave
       failed_when: false
-      changed_when: leave.rc == 0
+      changed_when: docker_removal_leave.rc == 0
 
     - name: Stop Docker
       ansible.builtin.systemd:
