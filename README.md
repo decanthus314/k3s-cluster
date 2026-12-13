@@ -301,6 +301,12 @@ backups, troubleshooting) are in [docs/operations.md](docs/operations.md).
 - Longhorn: replicated storage on the nodes' own disks, removing the NAS as
   a single point of failure for some volumes.
 - Renovate: pull requests whenever a pinned chart or image has a new version.
+- Let Flux manage itself: commit its install manifests (`flux install --export`)
+  under `kubernetes/flux/` so Flux upgrades from git like everything else, with
+  Ansible installing it only the first time. That is what `flux bootstrap`
+  does, minus the write token, and what Headlamp's Flux plugin checks for when
+  it shows "Bootstrapped" and a version. The catch: a bad upgrade can break the
+  tool that would roll it back, so recovery means rerunning Ansible.
 - Notifications: Flux's notification controller can post sync failures to
   Discord, Slack or a webhook.
 - Monitoring with kube-prometheus-stack (Prometheus and Grafana).
