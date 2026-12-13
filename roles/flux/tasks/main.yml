@@ -33,14 +33,15 @@
 # When Traefik is added to k3s_disable on an existing cluster, k3s uninstalls
 # its bundled copy, CRDs included. Flux's Traefik must not install its CRDs
 # until that is finished, or the cleanup deletes them. On a cluster built
-# with Traefik disabled from the start this passes at once.
+# with Traefik disabled from the start this passes at once; otherwise it
+# takes about five minutes.
 - name: Wait for k3s's bundled Traefik to be fully removed
   ansible.builtin.command: >-
     k3s kubectl -n kube-system get helmchart traefik traefik-crd
     --ignore-not-found -o name
   register: bundled_traefik
   until: bundled_traefik.stdout == ""
-  retries: 30
+  retries: 60
   delay: 10
   changed_when: false
   when: "'traefik' in k3s_disable"
