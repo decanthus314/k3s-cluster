@@ -1,0 +1,61 @@
+# Headlamp: a web dashboard for the cluster, at http://headlamp.<apps_domain>.
+# Plain http, so keep it on a private network until TLS is added. It holds no
+# power of its own: you log in with a token, and it acts with that token's
+# permissions (see admin.yaml).
+# Releases: https://github.com/kubernetes-sigs/headlamp/releases
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: headlamp
+  namespace: headlamp
+spec:
+  interval: 1h
+  chart:
+    spec:
+      chart: headlamp
+      version: 0.46.0
+      sourceRef:
+        kind: HelmRepository
+        name: headlamp
+        namespace: flux-system
+  install:
+    remediation:
+      retries: 3
+  upgrade:
+    remediation:
+      retries: 3
+  values:
+    # The chart would bind Headlamp's own service account to cluster-admin.
+    # It does not need that: requests use the token you log in with.
+    clusterRoleBinding:
+      create: false
+    ingress:
+      enabled: true
+      ingressClassName: traefik
+      hosts:
+        - host: headlamp.${DOMAIN}
+          paths:
+            - path: /
+              type: Prefix
+    # The Flux plugin adds views for Kustomizations, HelmReleases and sources.
+    # Its image only carries the plugin files; this copies them into place
+    # before Headlamp starts. Plugin releases: https://github.com/headlamp-k8s/plugins
+    initContainers:
+      - name: flux-plugin
+        image: ghcr.io/headlamp-k8s/headlamp-plugin-flux:v0.7.0
+        command: [sh, -c, "cp -r /plugins/* /headlamp/plugins/"]
+        volumeMounts:
+          - name: plugins
+            mountPath: /headlamp/plugins
+    volumes:
+      - name: plugins
+        emptyDir: {}
+    volumeMounts:
+      - name: plugins
+        mountPath: /headlamp/plugins
+    resources:
+      requests:
+        cpu: 50m
+        memory: 64Mi
+      limits:
+        memory: 256Mi

@@ -22,6 +22,7 @@ Flux deploys everything else from this repository:
 - **encrypted secrets**: passwords are committed encrypted with SOPS and age,
   and only the cluster can decrypt them
 - a **demo app** to watch failover happen
+- a **dashboard** (Headlamp, with its Flux plugin) to see all of it in a browser
 
 The repo is written to be read: every role, template and setting explains
 what it does and why.
@@ -64,12 +65,12 @@ what the cluster runs.
 
 ```bash
 git clone <your fork> && cd <repo>
-ansible-galaxy collection install -r requirements.yml
+ansible-galaxy collection install -r ansible/requirements.yml
 ssh-keygen -t ed25519 -f ~/.ssh/ansible_key -C ansible
 mkdir -p .secrets && age-keygen -pq=false -o .secrets/age.agekey
                      # key for encrypted secrets: put the public key in .sops.yaml,
                      # commit and push (docs/setup.md step 2)
-cp inventory.example.yml inventory.yml     # then fill in your machines, NAS and fork URL
+cp inventory.example.yml inventory.yml   # then fill in your machines, NAS and fork URL
 bash run-bootstrap.sh                       # once per fresh Ubuntu node
 bash run-site.sh                            # builds the cluster and starts Flux
 export KUBECONFIG=$PWD/kubeconfig
@@ -110,36 +111,44 @@ without single points of failure.
 ## Repo map
 
 ```
-inventory.example.yml    template for your machines and NAS: copy to inventory.yml
-site.yml                 builds or updates everything; safe to rerun, never reboots
-preflight.yml            sanity checks on the inventory, run before anything else
-upgrade.yml              rolling OS upgrade: drain, patch, reboot, uncordon, one node at a time
-network.yml              DHCP config with automatic rollback, optional VLAN-move watchdog
-bootstrap.yml            first-time setup of a fresh Ubuntu node
-.sops.yaml               which files SOPS encrypts, and with which age public key
-kubernetes/              everything Flux deploys
+run-site.sh              builds or updates the machines, k3s and Flux; safe to rerun
+run-bootstrap.sh         first-time setup of one fresh Ubuntu node
+inventory.example.yml    template for your machines, NAS and fork: copy to inventory.yml
+ansible/                 the machines: everything below the cluster (run from here)
+  ansible.cfg            Ansible settings; found because the scripts cd here
+  site.yml               builds or updates everything; safe to rerun, never reboots
+  preflight.yml          sanity checks on the inventory, run before anything else
+  upgrade.yml            rolling OS upgrade: drain, patch, reboot, uncordon, one node at a time
+  network.yml            DHCP config with automatic rollback, optional VLAN-move watchdog
+  bootstrap.yml          first-time setup of a fresh Ubuntu node
+  roles/
+    network/             netplan via DHCP, safe apply with rollback, DHCP watchdog
+    common/              packages, swap off, kernel settings for container networking
+    docker_removal/      removes Docker if present (it conflicts with k3s)
+    k3s_defaults/        shared settings such as k3s_version and k3s_disable
+    k3s_server/          installs the control plane, saves ./kubeconfig
+    k3s_agent/           installs workers and joins them with the server's token
+    storage_classes/     StorageClasses for your NAS shares (from inventory.yml)
+    flux/                installs Flux, points it at your fork, hands it the age key
+kubernetes/              the cluster: everything Flux deploys
   flux/                  entry point: the layers below and the order they apply in
   infrastructure/
     controllers/         MetalLB, NFS CSI driver (HelmReleases)
     configs/             MetalLB address pool (needs the controllers' CRDs)
     ingress/             Traefik behind the floating IP
   apps/                  one folder per app; demo/ is the failover demo
-roles/
-  network/               netplan via DHCP, safe apply with rollback, DHCP watchdog
-  common/                packages, swap off, kernel settings for container networking
-  docker_removal/        removes Docker if present (it conflicts with k3s)
-  k3s_defaults/          shared settings such as k3s_version
-  k3s_server/            installs the control plane, saves ./kubeconfig
-  k3s_agent/             installs workers and joins them with the server's token
-  storage_classes/       StorageClasses for your NAS shares (from inventory.yml)
-  flux/                  installs Flux, points it at your fork, hands it the age key
+.sops.yaml               which files SOPS encrypts, and with which age public key
 docs/
   setup.md               step-by-step setup from bare machines
   operations.md          runbook: day-to-day commands
 ```
 
-Settings and their defaults are in `roles/*/defaults/main.yml`. Override any
-of them in `inventory.yml`.
+Run Ansible commands from `ansible/` (`cd ansible && ansible-playbook upgrade.yml`),
+so that its `ansible.cfg` is used. The files you keep and edit yourself,
+`inventory.yml`, `kubeconfig` and `.secrets/`, stay at the top level.
+
+Settings and their defaults are in `ansible/roles/*/defaults/main.yml`.
+Override any of them in `inventory.yml`.
 
 Secrets stay out of the repo: `inventory.yml`, `kubeconfig`, `.ssh/`, `.secrets/`
 (the age key) and public keys are gitignored, and the k3s join token never

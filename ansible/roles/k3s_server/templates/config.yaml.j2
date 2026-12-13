@@ -4,7 +4,7 @@ write-kubeconfig-mode: "0640"
 tls-san:
   - {{ ansible_host }}
   - {{ inventory_hostname }}
-# Built-in add-ons turned off (see k3s_disable in roles/k3s_server/defaults).
+# Built-in add-ons turned off (see k3s_disable in roles/k3s_defaults/defaults).
 disable:
 {% for addon in k3s_disable %}
   - {{ addon }}

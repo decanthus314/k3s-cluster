@@ -133,7 +133,7 @@ flux resume kustomization apps
 upgrade fails, Flux rolls it back and retries up to three times;
 `flux get helmreleases -A` shows the result.
 
-**Upgrading Flux itself:** change `flux_version` (roles/flux/defaults) and
+**Upgrading Flux itself:** change `flux_version` (ansible/roles/flux/defaults) and
 run `bash run-site.sh`.
 
 **Checking a change before pushing:**
@@ -141,6 +141,21 @@ run `bash run-site.sh`.
 ```bash
 kubectl kustomize kubernetes/apps    # renders what Flux would apply, before substitution
 ```
+
+## Dashboard (Headlamp)
+
+A web view of the whole cluster, with Flux's objects under the Flux entry in
+the sidebar, at `http://headlamp.<apps_domain>` (a DNS name like the demo's;
+see [setup.md](setup.md#10-names-for-your-apps)). Log in with a token that
+expires after a day:
+
+```bash
+kubectl -n headlamp create token headlamp-admin --duration=24h
+```
+
+The token has full control (`kubernetes/apps/headlamp/admin.yaml`), but
+changes to anything Flux manages are put back at its next pass: use it to
+look, read logs and restart things, and change the desired state in git.
 
 ## Secrets
 
@@ -242,7 +257,7 @@ journalctl -t netplan-safe-apply -t net-watchdog   # network changes and rollbac
 
 ## Maintenance
 
-**Patching the OS.** `ansible-playbook upgrade.yml` does every node in turn:
+**Patching the OS.** `cd ansible && ansible-playbook upgrade.yml` does every node in turn:
 drain, upgrade, reboot if needed, uncordon. The same by hand, for one worker:
 
 ```bash

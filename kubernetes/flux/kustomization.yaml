@@ -1,5 +1,5 @@
 # Entry point for Flux. Ansible creates the GitRepository and the root
-# Kustomization that points here (roles/flux); everything below is synced from git.
+# Kustomization that points here (ansible/roles/flux); everything below is synced from git.
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 resources:

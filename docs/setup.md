@@ -47,7 +47,7 @@ sudo apt install sshpass                 # macOS: brew install hudochenkov/sshpa
 
 # Fork this repository on GitHub, then clone your fork
 git clone <your fork> && cd <repo>
-ansible-galaxy collection install -r requirements.yml
+ansible-galaxy collection install -r ansible/requirements.yml
 ```
 
 Create a dedicated SSH key for Ansible. The playbooks look for it at
@@ -195,7 +195,7 @@ What happens, in order (about 10 minutes):
 
 `run-site.sh` is safe to rerun at any time: it changes only what has drifted
 and never reboots. Changes to `kubernetes/` do not need it at all: commit
-and push, and Flux applies them within a minute or two. OS updates are separate: `ansible-playbook upgrade.yml`
+and push, and Flux applies them within a minute or two. OS updates are separate: `cd ansible && ansible-playbook upgrade.yml`
 patches one node at a time, moving its pods away first.
 
 ## 9. Check it works
@@ -240,11 +240,11 @@ answering, so a node picks up its new address by itself when its switch port
 moves to another VLAN, with no console needed. It is off by default.
 
 1. Set `network_watchdog: true` in `inventory.yml` and run
-   `ansible-playbook network.yml`.
+   `ansible-playbook network.yml` from `ansible/`.
 2. In the router, create the new network and move each node's reservation to it.
 3. Move the switch ports. Within about two minutes each node has its new address.
 4. Update the addresses in `inventory.yml` and the NAS's NFS rules.
-5. Set `network_watchdog: false` and run `ansible-playbook network.yml` again.
+5. Set `network_watchdog: false` and run `ansible-playbook network.yml` (from `ansible/`) again.
 
 Do this before installing k3s, or be ready to reinstall it: k3s records node
 addresses in its certificates and configuration.
@@ -260,6 +260,6 @@ addresses in its certificates and configuration.
 | Pods with volumes stuck in ContainerCreating | NFS rules on the NAS: test with `showmount -e <nas>` and a manual `mount` from a node |
 | Apps crash with "permission denied" on their data folder | The share squashes root; set no root squash (step 6) |
 | `run-site.sh` stops at "Wait for every Flux layer to be healthy" | `flux get kustomizations` names the layer and the error. Common: `flux_git_url` wrong or the fork is private, or `kubernetes/` not pushed yet |
-| A Kustomization says "variable not set" or an address is empty | A `${NAME}` in a manifest has no matching key in the `cluster-settings` ConfigMap (roles/flux/templates) |
+| A Kustomization says "variable not set" or an address is empty | A `${NAME}` in a manifest has no matching key in the `cluster-settings` ConfigMap (ansible/roles/flux/templates) |
 | A Kustomization says "failed to decrypt" or "no key could decrypt" | The secret was encrypted with a different age key than `.secrets/age.agekey`. Re-encrypt it with your key (step 2) |
 | Moved an existing cluster off k3s's bundled Traefik, and the new Traefik's EXTERNAL-IP stays `<pending>` ("address also in use by kube-system/traefik") | The old Service is stuck deleting on a finalizer nothing clears once ServiceLB is off: `kubectl -n kube-system patch svc traefik --type=json -p='[{"op":"remove","path":"/metadata/finalizers"}]'` |

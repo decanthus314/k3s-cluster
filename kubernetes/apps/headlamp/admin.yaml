@@ -1,0 +1,24 @@
+# The account you log in to Headlamp as. Get a short-lived login token with:
+#   kubectl -n headlamp create token headlamp-admin --duration=24h
+# Nothing long-lived is stored: each token expires, and deleting this file
+# (or the account) revokes access. cluster-admin can change anything, but
+# objects Flux manages are put back at its next pass; change those in git.
+# For a look-only login, bind the built-in "view" ClusterRole instead.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: headlamp-admin
+  namespace: headlamp
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: headlamp-admin
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: cluster-admin
+subjects:
+  - kind: ServiceAccount
+    name: headlamp-admin
+    namespace: headlamp

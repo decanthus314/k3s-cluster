@@ -1,5 +1,5 @@
 # Traefik routes each HTTP request to an app by hostname (Ingress objects).
-# It replaces the copy bundled with k3s (disabled in roles/k3s_server), so the
+# It replaces the copy bundled with k3s (disabled in ansible/roles/k3s_defaults), so the
 # cluster's front door is managed the same way on any Kubernetes.
 # Releases: https://github.com/traefik/traefik-helm-chart/releases
 apiVersion: helm.toolkit.fluxcd.io/v2
