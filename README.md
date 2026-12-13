@@ -1,5 +1,7 @@
 # k3s homelab
 
+[![validate](https://github.com/decanthus314/k3s-cluster/actions/workflows/validate.yml/badge.svg)](https://github.com/decanthus314/k3s-cluster/actions/workflows/validate.yml)
+
 Ansible and Flux that turn a few small PCs and a NAS into a Kubernetes
 cluster for running home services and learning how container orchestration
 works.
