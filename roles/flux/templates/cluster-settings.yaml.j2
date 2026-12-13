@@ -1,0 +1,12 @@
+# Managed by Ansible (roles/flux), from inventory.yml.
+# Flux substitutes these into manifests that use ${NAME}, so site-specific
+# values never have to be committed to git.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: cluster-settings
+  namespace: flux-system
+data:
+  INGRESS_IP: "{{ ingress_ip }}"
+  LB_ADDRESS_POOL: "{{ lb_address_pool }}"
+  DOMAIN: "{{ apps_domain | default('') }}"

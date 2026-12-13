@@ -1,0 +1,4 @@
+---
+# Set these in inventory.yml (see inventory.example.yml):
+#   nfs_server: address of the NAS
+#   nfs_storage_classes: list of {name, share, default}

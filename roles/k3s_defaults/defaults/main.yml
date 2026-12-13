@@ -4,3 +4,12 @@
 # k3s release to install. See https://github.com/k3s-io/k3s/releases
 # Changing it and rerunning run-site.sh upgrades the cluster; go one minor version at a time.
 k3s_version: v1.37.3+k3s1
+
+# k3s built-in add-ons to turn off:
+#   local-storage: node-local volumes pin pods to one node; data goes on the NAS instead
+#   servicelb:     replaced by MetalLB, which gives LoadBalancer services a floating IP
+#   traefik:       replaced by Traefik from its upstream chart, installed by Flux
+k3s_disable:
+  - local-storage
+  - servicelb
+  - traefik

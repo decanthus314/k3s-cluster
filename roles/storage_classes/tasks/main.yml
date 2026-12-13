@@ -1,0 +1,21 @@
+---
+# StorageClasses for the NFS CSI driver (which Flux installs). They describe
+# your NAS shares, so they are rendered from inventory.yml rather than kept in git.
+
+- name: Check the NAS settings are filled in
+  ansible.builtin.assert:
+    that:
+      - nfs_server is defined
+      - nfs_storage_classes is defined
+      - nfs_storage_classes | length > 0
+      - nfs_storage_classes | selectattr('default') | list | length <= 1
+    fail_msg: >-
+      Set nfs_server and nfs_storage_classes (at most one with default: true)
+      in inventory.yml. See inventory.example.yml and docs/setup.md.
+    quiet: true
+
+- name: Deploy the storage classes
+  ansible.builtin.template:
+    src: storageclasses.yaml.j2
+    dest: /var/lib/rancher/k3s/server/manifests/storageclasses.yaml
+    mode: '0600'

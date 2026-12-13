@@ -26,6 +26,11 @@ nodes to DHCP and expect the router to hand each one the same address.
 
 **A control machine** to run Ansible from: Linux, macOS, or Windows with WSL.
 
+**A GitHub account (or any git host).** Flux deploys the cluster's add-ons
+and apps from your own copy of this repository, so you need a fork that the
+nodes can reach. A public fork needs no credentials; see the note in step 5
+for a private one.
+
 ## 2. Prepare the control machine
 
 ```bash
@@ -36,8 +41,12 @@ pipx install --include-deps ansible      # or: uv tool install --with ansible an
 sudo apt install sshpass                 # macOS: brew install hudochenkov/sshpass/sshpass
 
 # kubectl: https://kubernetes.io/docs/tasks/tools/
+# flux CLI (optional, for status and forcing a sync): https://fluxcd.io/flux/installation/
+# sops and age, for encrypted secrets:
+#   https://github.com/getsops/sops/releases  https://github.com/FiloSottile/age/releases
 
-git clone <this repo> && cd <repo>
+# Fork this repository on GitHub, then clone your fork
+git clone <your fork> && cd <repo>
 ansible-galaxy collection install -r requirements.yml
 ```
 
@@ -47,6 +56,25 @@ Create a dedicated SSH key for Ansible. The playbooks look for it at
 ```bash
 ssh-keygen -t ed25519 -f ~/.ssh/ansible_key -C ansible
 ```
+
+Create an age key for encrypted secrets. The private key stays in `.secrets/`
+(gitignored) and is copied into the cluster; the public key goes in
+`.sops.yaml`, replacing the one there, so secrets you encrypt are readable by
+your cluster and nobody else's:
+
+```bash
+mkdir -p .secrets
+age-keygen -pq=false -o .secrets/age.agekey      # prints "Public key: age1..."
+# put that public key on the age: line of .sops.yaml, then:
+rm kubernetes/apps/demo/secret.sops.yaml          # encrypted with the old key
+sed -i '/secret.sops.yaml/d' kubernetes/apps/demo/kustomization.yaml
+git commit -am "Use my own age key" && git push
+```
+
+**Back up `.secrets/age.agekey` now**, in a password manager. Without it the
+secrets in your repository cannot be decrypted, by you or by a rebuilt cluster.
+(`-pq=false` makes a classic key; Flux does not read age's newer post-quantum
+keys yet.)
 
 ## 3. Install Ubuntu on each node
 
@@ -88,8 +116,14 @@ cp inventory.example.yml inventory.yml
 ```
 
 Edit `inventory.yml`: the node names and reserved addresses, the NAS address,
-the floating IP block and `ingress_ip` (step 4), and the NFS export paths (`showmount -e <nas address>` lists them). The file is
-gitignored, so it never ends up in a commit.
+the floating IP block and `ingress_ip` (step 4), the NFS export paths
+(`showmount -e <nas address>` lists them), `flux_git_url` (your fork's HTTPS
+URL) and, optionally, `apps_domain`. The file is gitignored, so it never ends
+up in a commit; Ansible passes the values Flux needs into the cluster.
+
+A **private** fork works too, but Flux then needs a read-only deploy key or
+token: see [Flux's docs on Git credentials](https://fluxcd.io/flux/components/source/gitrepositories/#secret-reference).
+This repository does not set that up.
 
 ## 6. Prepare the NAS
 
@@ -153,12 +187,15 @@ What happens, in order (about 10 minutes):
    container runtime, and Docker's firewall rules break pod networking).
 4. **k3s_server:** installs the control plane and saves `./kubeconfig`.
 5. **k3s_agent:** installs the workers and joins them to the server.
-6. **k3s_addons:** installs the NFS storage driver and your storage classes,
-   MetalLB with your address pool, and configures Traefik (two replicas on
-   different nodes, behind `ingress_ip`).
+6. **storage_classes:** your NFS shares as StorageClasses.
+7. **flux:** installs Flux, gives it the age key and your settings, and points
+   it at your fork. Flux then deploys `kubernetes/` in order: MetalLB and the
+   NFS driver, the address pool, Traefik behind `ingress_ip`, and the demo
+   app. The play waits until all of it is healthy.
 
 `run-site.sh` is safe to rerun at any time: it changes only what has drifted
-and never reboots. OS updates are separate: `ansible-playbook upgrade.yml`
+and never reboots. Changes to `kubernetes/` do not need it at all: commit
+and push, and Flux applies them within a minute or two. OS updates are separate: `ansible-playbook upgrade.yml`
 patches one node at a time, moving its pods away first.
 
 ## 9. Check it works
@@ -168,8 +205,10 @@ export KUBECONFIG=$PWD/kubeconfig
 kubectl get nodes -o wide            # every node Ready
 kubectl get pods -A                  # everything Running or Completed
 kubectl get storageclass             # your NFS classes, one marked (default)
-kubectl get svc -n kube-system traefik   # EXTERNAL-IP is your ingress_ip
-curl http://<ingress_ip>/            # 404 from Traefik until an app is deployed
+flux get kustomizations              # every layer Ready, at your latest commit
+flux get helmreleases -A             # metallb, csi-driver-nfs, traefik
+kubectl get svc -n traefik traefik   # EXTERNAL-IP is your ingress_ip
+curl http://<ingress_ip>/            # whoami from the demo app answers
 ```
 
 ## 10. Names for your apps
@@ -190,7 +229,7 @@ for home networks.
 Test name routing before DNS is set up:
 `curl -H 'Host: whoami.lab.example.com' http://<ingress_ip>/`
 
-Then deploy the demo and try a failover: see "Try failover" in the
+Then try a failover with the demo: see "Try failover" in the
 [README](../README.md#try-failover). For day-to-day commands, see the
 [operations runbook](operations.md).
 
@@ -220,3 +259,6 @@ addresses in its certificates and configuration.
 | network role fails at "Wait for the node to answer again" | The router gave the node a different address than the inventory says. It has already rolled back; fix the reservation and rerun |
 | Pods with volumes stuck in ContainerCreating | NFS rules on the NAS: test with `showmount -e <nas>` and a manual `mount` from a node |
 | Apps crash with "permission denied" on their data folder | The share squashes root; set no root squash (step 6) |
+| `run-site.sh` stops at "Wait for every Flux layer to be healthy" | `flux get kustomizations` names the layer and the error. Common: `flux_git_url` wrong or the fork is private, or `kubernetes/` not pushed yet |
+| A Kustomization says "variable not set" or an address is empty | A `${NAME}` in a manifest has no matching key in the `cluster-settings` ConfigMap (roles/flux/templates) |
+| A Kustomization says "failed to decrypt" or "no key could decrypt" | The secret was encrypted with a different age key than `.secrets/age.agekey`. Re-encrypt it with your key (step 2) |

@@ -1,5 +1,5 @@
-# Failover demo. Apply:  kubectl apply -f apps/demo/demo.yaml
-# Remove:                kubectl delete -f apps/demo/demo.yaml
+# Failover demo, deployed by Flux. Remove it by deleting `- demo` from
+# kubernetes/apps/kustomization.yaml and committing.
 apiVersion: v1
 kind: Namespace
 metadata:
@@ -77,6 +77,12 @@ kind: PersistentVolumeClaim
 metadata:
   name: logger-data
   namespace: demo
+  annotations:
+    # Flux leaves this claim alone if its definition is deleted from git, so a
+    # bad edit cannot wipe the data. Removing the whole app still deletes the
+    # namespace and the claim with it; the folder on the NAS is then renamed
+    # to archived-... (onDelete: archive), not erased.
+    kustomize.toolkit.fluxcd.io/prune: disabled
 spec:
   accessModes: [ReadWriteMany]
   resources:

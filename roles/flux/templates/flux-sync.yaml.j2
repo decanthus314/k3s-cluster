@@ -1,0 +1,25 @@
+# Managed by Ansible (roles/flux). Points Flux at the git repository; everything
+# else in the cluster is described in that repository, under {{ flux_git_path }}.
+apiVersion: source.toolkit.fluxcd.io/v1
+kind: GitRepository
+metadata:
+  name: flux-system
+  namespace: flux-system
+spec:
+  interval: {{ flux_git_interval }}
+  url: {{ flux_git_url }}
+  ref:
+    branch: {{ flux_git_branch }}
+---
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  name: flux-system
+  namespace: flux-system
+spec:
+  interval: 10m
+  sourceRef:
+    kind: GitRepository
+    name: flux-system
+  path: {{ flux_git_path }}
+  prune: true

@@ -28,8 +28,9 @@
   roles:
     - k3s_agent
 
-- name: Cluster add-ons (NFS storage)
+- name: Storage classes and Flux (GitOps takes over from here)
   hosts: k3s_server
   become: true
   roles:
-    - k3s_addons
+    - storage_classes
+    - flux

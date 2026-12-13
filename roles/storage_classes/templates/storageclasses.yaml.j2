@@ -1,20 +1,10 @@
-# Managed by Ansible (roles/k3s_addons). k3s applies every file in this
-# directory automatically and installs HelmChart resources with its Helm controller.
-apiVersion: helm.cattle.io/v1
-kind: HelmChart
-metadata:
-  name: csi-driver-nfs
-  namespace: kube-system
-spec:
-  repo: https://raw.githubusercontent.com/kubernetes-csi/csi-driver-nfs/master/charts
-  chart: csi-driver-nfs
-  version: {{ nfs_csi_chart_version }}
-  targetNamespace: kube-system
-  valuesContent: |-
-    externalSnapshotter:
-      enabled: false
+# Managed by Ansible (roles/storage_classes). k3s applies every file in this
+# directory. The NFS CSI driver itself is installed by Flux; these classes
+# point it at your shares, so they come from inventory.yml.
 {% for sc in nfs_storage_classes %}
+{% if not loop.first %}
 ---
+{% endif %}
 apiVersion: storage.k8s.io/v1
 kind: StorageClass
 metadata:

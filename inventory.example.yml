@@ -28,10 +28,17 @@ all:
     # *.lab.example.com -> 192.168.50.240 (see docs/setup.md).
     ingress_ip: 192.168.50.240
 
+    # Domain for app hostnames (app.<apps_domain>). Optional; available to
+    # manifests in kubernetes/apps as ${DOMAIN}.
+    apps_domain: lab.example.com
+
+    # Your fork of this repository. Flux syncs the cluster from it. Public
+    # repositories need no credentials: Flux only reads.
+    flux_git_url: https://github.com/<your-user>/<your-repo>.git
+
     # Optional overrides. Defaults live in roles/*/defaults/main.yml.
     # k3s_version: v1.37.3+k3s1
     # k3s_failover_seconds: 30
-    # traefik_replicas: 2
 
   children:
     # The control plane. Exactly one host. More than one is NOT supported:

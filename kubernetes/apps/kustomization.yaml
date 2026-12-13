@@ -1,0 +1,5 @@
+# One folder per app. Remove a line (and commit) to remove the app.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - demo

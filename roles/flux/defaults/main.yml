@@ -1,0 +1,17 @@
+---
+# Flux release to install. See https://github.com/fluxcd/flux2/releases
+# Changing it and rerunning run-site.sh upgrades Flux.
+flux_version: v2.10.2
+
+# The repository Flux syncs from, and where in it the cluster's entry point is.
+# Set flux_git_url in inventory.yml: your fork's HTTPS URL. A public repository
+# needs no credentials, because Flux only reads.
+flux_git_branch: main
+flux_git_path: ./kubernetes/flux
+
+# How often Flux checks the repository for new commits.
+flux_git_interval: 1m
+
+# age private key that decrypts SOPS secrets. It is copied into the cluster as
+# the sops-age Secret. Gitignored; keep a copy in your password manager.
+sops_age_key_file: "{{ playbook_dir }}/.secrets/age.agekey"

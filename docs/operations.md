@@ -43,10 +43,11 @@ kubectl get nodes -o wide                       # all should be Ready
 kubectl get pods -A -o wide | grep -v -E 'Running|Completed'   # anything unhealthy
 kubectl top nodes                               # CPU and memory per node
 kubectl get events -A --sort-by=.lastTimestamp | tail -20      # recent trouble
+flux get all -A --status-selector ready=false   # anything Flux could not apply
 ```
 
-What healthy looks like: every node `Ready`, and the grep shows only the
-header line. `kubectl top` needs metrics-server, which k3s includes.
+What healthy looks like: every node `Ready`, the grep shows only the header
+line, and Flux lists nothing. `kubectl top` needs metrics-server, which k3s includes.
 
 ## Nodes
 
@@ -85,16 +86,85 @@ Common pod states and what they mean:
 | ImagePullBackOff | Image name or tag wrong, or registry unreachable | `describe pod` |
 | OOMKilled | Hit its memory limit | Raise `resources.limits.memory` |
 
-Changing and restarting workloads:
+Changing workloads: **edit the files in `kubernetes/`, commit and push.**
+Flux applies the change within a minute or two. Changes made with
+`kubectl apply`, `edit` or `scale` to anything Flux manages are reverted at
+its next pass (within ten minutes); that is the point.
+
+Safe by hand, because they do not change the desired state:
 
 ```bash
-kubectl apply -f apps/demo/demo.yaml           # create or update from a file
-kubectl scale deploy/whoami -n demo --replicas=5
 kubectl rollout restart deploy/whoami -n demo  # replace pods one by one
 kubectl rollout status deploy/whoami -n demo   # wait for it to finish
-kubectl rollout undo deploy/whoami -n demo     # back to the previous version
-kubectl delete -f apps/demo/demo.yaml          # remove everything in the file
+kubectl delete pod <pod> -n demo               # its Deployment makes a new one
 ```
+
+## GitOps (Flux)
+
+```bash
+flux get kustomizations              # each layer: Ready, and the commit it applied
+flux get helmreleases -A             # charts and their versions
+flux get sources all -A              # the git repository and Helm repositories
+flux reconcile kustomization flux-system --with-source   # sync now, don't wait
+flux logs --level=error --since=1h   # what went wrong
+kubectl -n flux-system get configmap cluster-settings -o yaml   # values for ${NAME}
+```
+
+Without the flux CLI: `kubectl get kustomizations,helmreleases -A`.
+
+**Adding an app:** a folder under `kubernetes/apps/` with its manifests and a
+`kustomization.yaml` listing them, plus one line in
+`kubernetes/apps/kustomization.yaml`. Use `${DOMAIN}` in Ingress hosts. Give
+data volumes the `kustomize.toolkit.fluxcd.io/prune: disabled` annotation and
+single-writer apps `strategy: Recreate` (see the demo).
+
+**Removing an app:** delete its line from `kubernetes/apps/kustomization.yaml`
+and push. Flux deletes what it created.
+
+**Pausing Flux** while you experiment by hand, then handing control back
+(which reverts your experiment):
+
+```bash
+flux suspend kustomization apps
+flux resume kustomization apps
+```
+
+**Upgrading a chart:** change `version:` in its HelmRelease and push. If an
+upgrade fails, Flux rolls it back and retries up to three times;
+`flux get helmreleases -A` shows the result.
+
+**Upgrading Flux itself:** change `flux_version` (roles/flux/defaults) and
+run `bash run-site.sh`.
+
+**Checking a change before pushing:**
+
+```bash
+kubectl kustomize kubernetes/apps    # renders what Flux would apply, before substitution
+```
+
+## Secrets
+
+Kubernetes Secrets are committed encrypted with SOPS. Name the file
+`<something>.sops.yaml`, write it in plain text, then encrypt it in place:
+
+```bash
+export SOPS_AGE_KEY_FILE=$PWD/.secrets/age.agekey
+sops -e -i kubernetes/apps/myapp/secret.sops.yaml    # encrypt (only data/stringData values)
+sops kubernetes/apps/myapp/secret.sops.yaml          # edit: decrypts, opens $EDITOR, re-encrypts
+sops -d kubernetes/apps/myapp/secret.sops.yaml       # print decrypted
+```
+
+**Never commit the file before encrypting it**: git history keeps the plain
+text even after you fix it. `grep -rL ENC --include='*.sops.yaml' kubernetes` lists any
+file that is not encrypted.
+
+The demo app has an example (`kubernetes/apps/demo/secret.sops.yaml`); check
+Flux decrypted it with
+`kubectl -n demo get secret demo-secret -o jsonpath='{.data.message}' | base64 -d`.
+
+The private key is `.secrets/age.agekey` on your machine, a copy in your
+password manager, and the `sops-age` Secret in `flux-system` (put there by
+Ansible). Lose all three and the encrypted files are unreadable.
 
 ## Networking: services and ingress
 
@@ -110,7 +180,7 @@ curl -H 'Host: whoami.lab.example.com' http://192.168.50.240/   # test name rout
 The floating IP (MetalLB):
 
 ```bash
-kubectl get svc -n kube-system traefik           # EXTERNAL-IP should be your ingress_ip
+kubectl get svc -n traefik traefik               # EXTERNAL-IP should be your ingress_ip
 kubectl get servicel2statuses -A                 # which node currently answers for each IP
 kubectl get ipaddresspool,l2advertisement -n metallb-system
 kubectl logs -n metallb-system -l app.kubernetes.io/component=speaker --tail=50
@@ -189,7 +259,9 @@ unaffected), so do it when nothing is mid-deploy. `upgrade.yml` does it last.
 1.37 to 1.39). Releases: https://github.com/k3s-io/k3s/releases
 
 **Re-applying all configuration.** `bash run-site.sh` is safe to run at any
-time; it only changes what has drifted and never reboots.
+time; it only changes what has drifted and never reboots. It covers the
+machines, k3s and Flux; Flux keeps everything in `kubernetes/` in sync by
+itself.
 
 **Backing up the cluster state.** With one server, k3s keeps everything
 Kubernetes knows in a SQLite database, and the join token protects it. Back up
@@ -204,6 +276,10 @@ sudo systemctl start k3s
 
 Copy the archive off the node; it contains secrets, so keep it out of git.
 
+With Flux, the git repository is itself a backup of everything it deploys:
+a rebuilt cluster (bootstrap, `run-site.sh`) redeploys all of it, as long as
+you still have the age key. What git cannot restore is app data on the NAS.
+
 ## When something is wrong
 
 | Symptom | Look at |
@@ -212,6 +288,9 @@ Copy the archive off the node; it contains secrets, so keep it out of git.
 | A node is NotReady | `systemctl status k3s-agent` and `journalctl -u k3s-agent` on that node; can it ping its gateway? |
 | Pods stuck Pending | `kubectl describe pod`: resources, or an unbound volume |
 | Volume will not mount | `showmount -e <nas>` from the node; NAS NFS permissions ([setup.md](setup.md#6-prepare-the-nas)); csi-nfs-controller logs |
-| Site not reachable | Does the name resolve to `ingress_ip` (`nslookup app.lab.example.com`)? Does `curl http://<ingress_ip>/` answer? Then `kubectl get ingress,svc,endpointslices -n <ns>` and `kubectl logs -n kube-system deploy/traefik` |
+| Site not reachable | Does the name resolve to `ingress_ip` (`nslookup app.lab.example.com`)? Does `curl http://<ingress_ip>/` answer? Then `kubectl get ingress,svc,endpointslices -n <ns>` and `kubectl logs -n traefik deploy/traefik` |
 | Traefik has no EXTERNAL-IP (pending) | `kubectl get ipaddresspool -n metallb-system`; is `ingress_ip` inside `lb_address_pool`? MetalLB controller logs |
 | Node lost its address | Console in; `journalctl -t netplan-safe-apply`; check its DHCP reservation in the router |
+| A change you pushed has not appeared | `flux get kustomizations`: is it at your latest commit, or failing? `flux reconcile kustomization flux-system --with-source` to sync now |
+| A HelmRelease is not Ready | `flux get helmreleases -A`, then `kubectl describe helmrelease <name> -n <ns>`; `flux logs --kind=HelmRelease` |
+| A manual change keeps reverting | Expected: Flux owns that object. Change it in git, or `flux suspend` the layer while you experiment |

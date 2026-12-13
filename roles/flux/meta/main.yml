@@ -1,0 +1,4 @@
+---
+# Pulls in shared defaults such as k3s_disable.
+dependencies:
+  - role: k3s_defaults

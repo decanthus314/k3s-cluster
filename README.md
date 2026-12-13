@@ -1,10 +1,12 @@
 # k3s homelab
 
-Ansible that turns a few small PCs and a NAS into a Kubernetes cluster for
-running home services and learning how container orchestration works.
+Ansible and Flux that turn a few small PCs and a NAS into a Kubernetes
+cluster for running home services and learning how container orchestration
+works.
 
 Bring two or more machines running Ubuntu Server 24.04 and a NAS that serves
-NFS. You describe them in one file, and the playbooks build:
+NFS. You describe them in one file, Ansible builds the machines and k3s, and
+Flux deploys everything else from this repository:
 
 - a **k3s** cluster: one control-plane server plus workers
 - **failover**: when a worker dies, its pods restart on the others within
@@ -14,6 +16,11 @@ NFS. You describe them in one file, and the playbooks build:
 - **a front door**: one floating IP (MetalLB) in front of Traefik, which
   routes each hostname to its app, so `app.lab.example.com` keeps working
   when the node that held the address dies
+- **GitOps**: the platform add-ons and your apps live in `kubernetes/`, and
+  Flux keeps the cluster matching it. Deploying is `git push`; manual changes
+  are reverted
+- **encrypted secrets**: passwords are committed encrypted with SOPS and age,
+  and only the cluster can decrypt them
 - a **demo app** to watch failover happen
 
 The repo is written to be read: every role, template and setting explains
@@ -25,7 +32,7 @@ what it does and why.
 
 - one k3s server plus one or more workers, with failover between workers
 - persistent storage on a NAS you already have
-- readable Ansible that you are meant to open and change
+- readable Ansible and Kubernetes manifests that you are meant to open and change
 - tested with Ubuntu Server 24.04 on x86_64 mini PCs, k3s v1.37, and a
   consumer NAS serving NFSv3
 
@@ -52,15 +59,21 @@ what it does and why.
 
 ## Quick start
 
+Fork this repository first: Flux deploys from your fork, so your changes are
+what the cluster runs.
+
 ```bash
-git clone <this repo> && cd <repo>
+git clone <your fork> && cd <repo>
 ansible-galaxy collection install -r requirements.yml
 ssh-keygen -t ed25519 -f ~/.ssh/ansible_key -C ansible
-cp inventory.example.yml inventory.yml     # then fill in your machines and NAS
+mkdir -p .secrets && age-keygen -pq=false -o .secrets/age.agekey
+                     # key for encrypted secrets: put the public key in .sops.yaml,
+                     # commit and push (docs/setup.md step 2)
+cp inventory.example.yml inventory.yml     # then fill in your machines, NAS and fork URL
 bash run-bootstrap.sh                       # once per fresh Ubuntu node
-bash run-site.sh                            # builds the cluster
+bash run-site.sh                            # builds the cluster and starts Flux
 export KUBECONFIG=$PWD/kubeconfig
-kubectl get nodes
+flux get all -A                             # watch Flux deploy the rest
 ```
 
 The full walkthrough, including router and NAS preparation, is in
@@ -85,9 +98,9 @@ containers and volumes.
   seconds later its pods are recreated on other nodes. Apps with several
   replicas keep serving throughout.
 - **The server dies:** nothing is rescheduled and `kubectl` stops answering
-  until it is back. Pods on the workers keep running, but k3s places its own
-  CoreDNS (service names) and Traefik (ingress) on any node, often the server,
-  so name lookups between services and web traffic through Traefik may stop too.
+  until it is back, and Flux pauses with it. Pods on the workers keep running,
+  including Traefik (which prefers workers), but k3s places CoreDNS (service
+  names) on any node, often the server, so lookups between services may stop.
 - **The NAS dies:** every app that stores data stops.
 
 Making those highly available too is a good next project: see the list at the
@@ -103,6 +116,14 @@ preflight.yml            sanity checks on the inventory, run before anything els
 upgrade.yml              rolling OS upgrade: drain, patch, reboot, uncordon, one node at a time
 network.yml              DHCP config with automatic rollback, optional VLAN-move watchdog
 bootstrap.yml            first-time setup of a fresh Ubuntu node
+.sops.yaml               which files SOPS encrypts, and with which age public key
+kubernetes/              everything Flux deploys
+  flux/                  entry point: the layers below and the order they apply in
+  infrastructure/
+    controllers/         MetalLB, NFS CSI driver (HelmReleases)
+    configs/             MetalLB address pool (needs the controllers' CRDs)
+    ingress/             Traefik behind the floating IP
+  apps/                  one folder per app; demo/ is the failover demo
 roles/
   network/               netplan via DHCP, safe apply with rollback, DHCP watchdog
   common/                packages, swap off, kernel settings for container networking
@@ -110,8 +131,8 @@ roles/
   k3s_defaults/          shared settings such as k3s_version
   k3s_server/            installs the control plane, saves ./kubeconfig
   k3s_agent/             installs workers and joins them with the server's token
-  k3s_addons/            NFS CSI driver and storage classes
-apps/demo/               failover demo
+  storage_classes/       StorageClasses for your NAS shares (from inventory.yml)
+  flux/                  installs Flux, points it at your fork, hands it the age key
 docs/
   setup.md               step-by-step setup from bare machines
   operations.md          runbook: day-to-day commands
@@ -120,10 +141,18 @@ docs/
 Settings and their defaults are in `roles/*/defaults/main.yml`. Override any
 of them in `inventory.yml`.
 
-Secrets stay out of the repo: `inventory.yml`, `kubeconfig`, `.ssh/` and
-public keys are gitignored, and the k3s join token never leaves the nodes.
+Secrets stay out of the repo: `inventory.yml`, `kubeconfig`, `.ssh/`, `.secrets/`
+(the age key) and public keys are gitignored, and the k3s join token never
+leaves the nodes. Site-specific values (addresses, domain) reach Flux through
+a `cluster-settings` ConfigMap that Ansible creates from `inventory.yml`, and
+manifests refer to them as `${INGRESS_IP}`, `${LB_ADDRESS_POOL}` and `${DOMAIN}`.
 
 ## How it works
+
+**Two tools, two jobs.** Ansible pushes configuration to machines: the OS,
+networking, k3s itself, and Flux. Flux runs inside the cluster and pulls
+everything above that from git. Ansible runs when you change a machine; Flux
+runs all the time.
 
 **Ansible** describes the state each machine should be in. Each role is a
 list of tasks such as "this package is installed" or "this file has this
@@ -131,8 +160,10 @@ content". Running it twice changes nothing the second time.
 
 **k3s** is a full Kubernetes distribution packed into one binary. It bundles
 containerd (runs containers), flannel (pod networking across nodes), CoreDNS
-(service names) and Traefik (ingress: HTTP routing by hostname). Its
-settings live in `/etc/rancher/k3s/config.yaml`, which the roles template.
+(service names) and some optional add-ons. Its settings live in
+`/etc/rancher/k3s/config.yaml`, which the roles template. The bundled
+Traefik, ServiceLB and local storage are turned off (`k3s_disable`); Flux
+installs their replacements.
 
 **The server** stores the cluster's desired state ("3 copies of whoami") and
 runs controllers that keep making reality match it. **Workers** run the
@@ -149,10 +180,26 @@ it into the pod on whatever node it runs. Because the data is on the NAS, the
 pod can move between nodes and keep it. Deleting a claim archives its folder
 rather than erasing it.
 
+**GitOps with Flux.** Ansible installs Flux and points it at your fork
+(`flux_git_url`). Every minute Flux checks the repository; when something
+changed, it renders `kubernetes/` and applies it, and every ten minutes it
+re-applies everything so manual changes are undone. The layers in
+`kubernetes/flux/` apply in order, each waiting for the one before it to be
+healthy: controllers (MetalLB, NFS driver), then configs (the address pool,
+which needs MetalLB's CRDs), then ingress (Traefik, which needs the pool for
+its IP), then apps. Platform components are `HelmRelease` objects: Flux's Helm
+controller installs and upgrades the chart versions they pin.
+
+**Encrypted secrets.** SOPS encrypts the values (not the keys) of Kubernetes
+Secrets in files named `*.sops.yaml`, using the age public key in
+`.sops.yaml`. Flux decrypts them in the cluster with the private key, which
+Ansible stores as the `sops-age` Secret. Anyone can encrypt; only the cluster
+and you can decrypt. See [docs/operations.md](docs/operations.md#secrets).
+
 **Auto-deploy manifests.** Files in
-`/var/lib/rancher/k3s/server/manifests/` on the server are applied
-automatically. The storage add-on is installed this way, including a
-`HelmChart` resource that k3s's built-in Helm controller installs.
+`/var/lib/rancher/k3s/server/manifests/` on the server are applied by k3s
+itself. Ansible uses this for what must exist before Flux: Flux's own
+install, the cluster settings, and the storage classes.
 
 **The front door.** MetalLB gives Traefik's LoadBalancer service a floating
 address from a pool you reserve (`ingress_ip`). One node answers ARP requests
@@ -173,8 +220,9 @@ Ansible reconnects and confirms, like `netplan try` without a terminal.
 
 ## Try failover
 
+Flux deploys the demo from `kubernetes/apps/demo/`.
+
 ```bash
-kubectl apply -f apps/demo/demo.yaml
 kubectl -n demo get pods -o wide           # note which node runs logger
 curl http://<ingress_ip>/                  # whoami answers; Name: is the node
 
@@ -243,5 +291,7 @@ backups, troubleshooting) are in [docs/operations.md](docs/operations.md).
 - Three servers with embedded etcd for a highly available control plane.
 - Longhorn: replicated storage on the nodes' own disks, removing the NAS as
   a single point of failure for some volumes.
-- GitOps with Flux or Argo CD, so the cluster deploys itself from this repo.
+- Renovate: pull requests whenever a pinned chart or image has a new version.
+- Notifications: Flux's notification controller can post sync failures to
+  Discord, Slack or a webhook.
 - Monitoring with kube-prometheus-stack (Prometheus and Grafana).

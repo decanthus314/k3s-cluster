@@ -1,0 +1,111 @@
+---
+# Installs Flux and points it at the git repository. From then on Flux, not
+# Ansible, keeps the platform add-ons and apps in kubernetes/ in sync.
+# Uses the k3s auto-deploy manifests directory, like the other server-side files.
+
+- name: Check the Flux settings are filled in
+  ansible.builtin.assert:
+    that:
+      - flux_git_url is defined
+      - ingress_ip is defined
+      - lb_address_pool is defined
+    fail_msg: >-
+      Set flux_git_url, lb_address_pool and ingress_ip in inventory.yml.
+      See inventory.example.yml and docs/setup.md.
+    quiet: true
+
+- name: Check the SOPS age key exists on this machine
+  ansible.builtin.stat:
+    path: "{{ sops_age_key_file }}"
+  delegate_to: localhost
+  become: false
+  register: age_key
+
+- name: Stop if the age key is missing
+  ansible.builtin.assert:
+    that: age_key.stat.exists
+    fail_msg: >-
+      No age key at {{ sops_age_key_file }}. Create one with
+      `age-keygen -pq=false -o .secrets/age.agekey` (docs/setup.md), or set
+      sops_age_key_file in inventory.yml.
+    quiet: true
+
+# When Traefik is added to k3s_disable on an existing cluster, k3s uninstalls
+# its bundled copy, CRDs included. Flux's Traefik must not install its CRDs
+# until that is finished, or the cleanup deletes them. On a cluster built
+# with Traefik disabled from the start this passes at once.
+- name: Wait for k3s's bundled Traefik to be fully removed
+  ansible.builtin.command: >-
+    k3s kubectl -n kube-system get helmchart traefik traefik-crd
+    --ignore-not-found -o name
+  register: bundled_traefik
+  until: bundled_traefik.stdout == ""
+  retries: 30
+  delay: 10
+  changed_when: false
+  when: "'traefik' in k3s_disable"
+
+# Flux's controllers and CRDs, from the official release manifest. Downloaded
+# once per version, then copied into the auto-deploy directory, so changing
+# flux_version upgrades Flux and a failed download is simply retried next run.
+- name: Download Flux {{ flux_version }}
+  ansible.builtin.get_url:
+    url: "https://github.com/fluxcd/flux2/releases/download/{{ flux_version }}/install.yaml"
+    dest: "/var/lib/rancher/k3s/server/flux-install-{{ flux_version }}.yaml"
+    mode: '0600'
+
+- name: Install Flux {{ flux_version }}
+  ansible.builtin.copy:
+    src: "/var/lib/rancher/k3s/server/flux-install-{{ flux_version }}.yaml"
+    dest: /var/lib/rancher/k3s/server/manifests/flux-install.yaml
+    remote_src: true
+    mode: '0600'
+
+- name: Wait for the Flux controllers to be running
+  ansible.builtin.command: >-
+    k3s kubectl -n flux-system rollout status deployment/{{ item }} --timeout=20s
+  loop: [source-controller, kustomize-controller, helm-controller, notification-controller]
+  register: flux_rollout
+  until: flux_rollout.rc == 0
+  retries: 20
+  delay: 10
+  changed_when: false
+
+- name: Write cluster settings for substitution
+  ansible.builtin.template:
+    src: cluster-settings.yaml.j2
+    dest: /var/lib/rancher/k3s/server/manifests/flux-cluster-settings.yaml
+    mode: '0600'
+
+# Piped straight into the cluster, so the private key is never written to disk
+# on the server.
+- name: Put the age key into the cluster (sops-age Secret)
+  ansible.builtin.shell: >-
+    set -o pipefail;
+    k3s kubectl -n flux-system create secret generic sops-age
+    --from-file=age.agekey=/dev/stdin --dry-run=client -o yaml
+    | k3s kubectl apply -f -
+  args:
+    executable: /bin/bash
+    stdin: "{{ lookup('file', sops_age_key_file) }}"
+  register: sops_secret
+  changed_when: "'unchanged' not in sops_secret.stdout"
+  no_log: true
+
+- name: Point Flux at the repository
+  ansible.builtin.template:
+    src: flux-sync.yaml.j2
+    dest: /var/lib/rancher/k3s/server/manifests/flux-sync.yaml
+    mode: '0600'
+
+# Each layer (kubernetes/flux) only turns Ready once everything in it is
+# healthy, so this waits for the whole platform and the apps, not just the sync.
+- name: Wait for every Flux layer to be healthy
+  ansible.builtin.command: >-
+    k3s kubectl -n flux-system wait kustomization --all
+    --for=condition=Ready --timeout=20s
+  register: flux_ready
+  until: flux_ready.rc == 0
+  retries: 60
+  delay: 10
+  changed_when: false

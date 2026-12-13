@@ -2,10 +2,3 @@
 # How long Kubernetes waits before moving pods off a node that stopped
 # responding. The upstream default is 300 seconds; 30 makes failover quick.
 k3s_failover_seconds: 30
-
-# k3s built-in add-ons to turn off:
-#   local-storage: node-local volumes pin pods to one node; data goes on the NAS instead
-#   servicelb:     replaced by MetalLB, which gives LoadBalancer services a floating IP
-k3s_disable:
-  - local-storage
-  - servicelb

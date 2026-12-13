@@ -1,0 +1,8 @@
+# SOPS encrypts the values of Kubernetes Secrets before they are committed.
+# Files named *.sops.yaml are encrypted with this age public key; only the
+# matching private key (in the cluster, and in your password manager) can
+# decrypt them. A fork must replace this with its own key: see docs/setup.md.
+creation_rules:
+  - path_regex: \.sops\.ya?ml$
+    encrypted_regex: ^(data|stringData)$
+    age: age1cfdafcr6x2f99snszp8t5n2qp2y6843tcpunk9tygxrgpenl292swnawru
