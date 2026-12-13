@@ -61,6 +61,19 @@ metadata:
   namespace: demo
 spec:
   rules:
+    # By name: ExternalDNS publishes whoami.<apps_domain> for this rule.
+    - host: whoami.${DOMAIN}
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: whoami
+                port:
+                  number: 80
+    # Also answer requests with any other name or a bare IP, for quick tests
+    # with curl http://<ingress_ip>/.
     - http:
         paths:
           - path: /

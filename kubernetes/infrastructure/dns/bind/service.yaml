@@ -1,0 +1,15 @@
+# The address your router forwards ${DOMAIN} queries to (dns_ip in
+# inventory.yml), floating between nodes like the ingress address.
+apiVersion: v1
+kind: Service
+metadata:
+  name: bind
+  namespace: dns
+  annotations:
+    metallb.io/loadBalancerIPs: ${DNS_IP}
+spec:
+  type: LoadBalancer
+  selector: {app: bind}
+  ports:
+    - {name: dns-udp, port: 53, targetPort: dns-udp, protocol: UDP}
+    - {name: dns-tcp, port: 53, targetPort: dns-tcp, protocol: TCP}

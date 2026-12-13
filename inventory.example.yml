@@ -24,13 +24,18 @@ all:
     # outside your router's DHCP range.
     lb_address_pool: 192.168.50.240-192.168.50.250
     # The floating address all web traffic enters through (Traefik). Pick one
-    # from the pool, then point a wildcard DNS record at it, e.g.
-    # *.lab.example.com -> 192.168.50.240 (see docs/setup.md).
+    # from the pool. App names under apps_domain resolve to it.
     ingress_ip: 192.168.50.240
 
-    # Domain for app hostnames (app.<apps_domain>). Optional; available to
-    # manifests in kubernetes/apps as ${DOMAIN}.
+    # Domain for app hostnames (app.<apps_domain>), available to manifests as
+    # ${DOMAIN}. The cluster runs the DNS server for it: ExternalDNS adds a
+    # record for every Ingress host, and your router forwards the domain to
+    # dns_ip. A subdomain of a domain you own is best (see docs/setup.md).
     apps_domain: lab.example.com
+
+    # Address of the cluster's DNS server for apps_domain. Another free
+    # address from lb_address_pool, not ingress_ip.
+    dns_ip: 192.168.50.241
 
     # Your fork of this repository. Flux syncs the cluster from it. Public
     # repositories need no credentials: Flux only reads.

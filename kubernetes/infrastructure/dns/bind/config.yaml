@@ -1,0 +1,39 @@
+# BIND is authoritative for ${DOMAIN} and nothing else: no recursion, no
+# forwarding. Your router forwards queries for the zone here (docs/setup.md,
+# step 10). ExternalDNS keeps the records up to date with RFC 2136 dynamic
+# updates, signed with the TSIG key in the dns-tsig Secret (from Ansible).
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: bind-config
+  namespace: dns
+data:
+  named.conf: |
+    include "/etc/bind/tsig/tsig.key";
+
+    options {
+      directory "/var/cache/bind";
+      listen-on { any; };
+      listen-on-v6 { none; };
+      recursion no;
+      allow-query { any; };
+      allow-transfer { none; };
+      version none;
+    };
+
+    zone "${DOMAIN}" {
+      type primary;
+      file "/var/lib/bind/db.zone";
+      # Only ExternalDNS, proving it holds the key, may change or list records.
+      update-policy { grant externaldns zonesub ANY; };
+      allow-transfer { key externaldns; };
+    };
+  # The starting zone: just the server's own records. Everything else comes
+  # from ExternalDNS, which rewrites all of it within a minute if this pod
+  # starts over with an empty zone, so the zone needs no persistent storage.
+  db.zone: |
+    $ORIGIN ${DOMAIN}.
+    $TTL 300
+    @   IN SOA ns hostmaster ( 1 3600 600 86400 60 )
+    @   IN NS  ns
+    ns  IN A   ${DNS_IP}

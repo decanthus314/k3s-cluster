@@ -93,8 +93,9 @@ list) and its current DHCP address.
 
 **A block for the floating IP.** Pick a few unused addresses outside your
 router's DHCP range, for example `.240` to `.250`. MetalLB hands these out to
-LoadBalancer services; the first becomes the address all web traffic enters
-through (`ingress_ip`). Nothing in the router needs configuring for them,
+LoadBalancer services: one becomes the address all web traffic enters
+through (`ingress_ip`), another the cluster's DNS server for app names
+(`dns_ip`, step 10). Nothing in the router needs configuring for them,
 they just must not be handed out by DHCP or used by anything else.
 
 **One reservation per node.** For each node, create a DHCP reservation (also called a fixed IP or static
@@ -118,7 +119,7 @@ cp inventory.example.yml inventory.yml
 Edit `inventory.yml`: the node names and reserved addresses, the NAS address,
 the floating IP block and `ingress_ip` (step 4), the NFS export paths
 (`showmount -e <nas address>` lists them), `flux_git_url` (your fork's HTTPS
-URL) and, optionally, `apps_domain`. The file is gitignored, so it never ends
+URL), `apps_domain` and `dns_ip` (step 10). The file is gitignored, so it never ends
 up in a commit; Ansible passes the values Flux needs into the cluster.
 
 A **private** fork works too, but Flux then needs a read-only deploy key or
@@ -190,8 +191,9 @@ What happens, in order (about 10 minutes):
 6. **storage_classes:** your NFS shares as StorageClasses.
 7. **flux:** installs Flux, gives it the age key and your settings, and points
    it at your fork. Flux then deploys `kubernetes/` in order: MetalLB and the
-   NFS driver, the address pool, Traefik behind `ingress_ip`, and the demo
-   app. The play waits until all of it is healthy.
+   NFS driver, the address pool, Traefik behind `ingress_ip`, the DNS server
+   and ExternalDNS behind `dns_ip`, and the demo app. The play waits until
+   all of it is healthy.
 
 `run-site.sh` is safe to rerun at any time: it changes only what has drifted
 and never reboots. Changes to `kubernetes/` do not need it at all: commit
@@ -214,20 +216,39 @@ curl http://<ingress_ip>/            # whoami from the demo app answers
 ## 10. Names for your apps
 
 Traefik routes by hostname, so each app gets a name like
-`whoami.lab.example.com`. Your router's local DNS should answer those names
-with `ingress_ip`. A subdomain of a domain you own is best: it can later get
-real HTTPS certificates. Otherwise use `lab.home.arpa`, the suffix reserved
-for home networks.
+`whoami.lab.example.com`. You never add these by hand: the cluster runs its
+own DNS server for `apps_domain`, and **ExternalDNS** adds a record for every
+Ingress host (and removes it when the Ingress goes), usually within a minute.
 
-- **If your DNS supports wildcards** (pfSense, OPNsense, Pi-hole with
-  dnsmasq, AdGuard Home): one record, `*.lab.example.com -> <ingress_ip>`.
-- **If it does not** (UniFi, many consumer routers): one A record,
-  `ingress.lab.example.com -> <ingress_ip>`, plus a CNAME per app,
-  `whoami.lab.example.com -> ingress.lab.example.com`. If the address ever
-  changes, you edit only the A record.
+Use a subdomain of a domain you own (`lab.example.com`): later it can get real
+HTTPS certificates. Otherwise use `lab.home.arpa`, the suffix reserved for home
+networks. Nothing changes in your public DNS for this step.
 
-Test name routing before DNS is set up:
-`curl -H 'Host: whoami.lab.example.com' http://<ingress_ip>/`
+**Point your router at it.** Your router keeps answering everything else, and
+forwards just this one domain to `dns_ip` (often called conditional
+forwarding):
+
+| Router | Where |
+|---|---|
+| UniFi | Settings > Policy Engine (or Routing) > DNS: a **Forward Domain** record, domain `lab.example.com`, server `<dns_ip>` |
+| pfSense, OPNsense (Unbound) | Services > DNS Resolver: a **Domain Override** for `lab.example.com` to `<dns_ip>` |
+| Pi-hole, dnsmasq | `server=/lab.example.com/<dns_ip>` |
+| AdGuard Home | Upstream DNS servers: `[/lab.example.com/]<dns_ip>` |
+
+Remove any records you added by hand for names under the domain first: most
+routers answer their own records before forwarding.
+
+**Check it, from any machine on the network:**
+
+```bash
+dig +short whoami.lab.example.com @<dns_ip>    # straight from the cluster's DNS server
+dig +short whoami.lab.example.com              # through your router: should match
+curl http://whoami.lab.example.com/
+```
+
+If the first works and the second does not, the router is not forwarding, or
+it is filtering private addresses in DNS answers (DNS rebinding protection):
+allow `lab.example.com` in that setting.
 
 Then try a failover with the demo: see "Try failover" in the
 [README](../README.md#try-failover). For day-to-day commands, see the
@@ -263,3 +284,4 @@ addresses in its certificates and configuration.
 | A Kustomization says "variable not set" or an address is empty | A `${NAME}` in a manifest has no matching key in the `cluster-settings` ConfigMap (ansible/roles/flux/templates) |
 | A Kustomization says "failed to decrypt" or "no key could decrypt" | The secret was encrypted with a different age key than `.secrets/age.agekey`. Re-encrypt it with your key (step 2) |
 | Moved an existing cluster off k3s's bundled Traefik, and the new Traefik's EXTERNAL-IP stays `<pending>` ("address also in use by kube-system/traefik") | The old Service is stuck deleting on a finalizer nothing clears once ServiceLB is off: `kubectl -n kube-system patch svc traefik --type=json -p='[{"op":"remove","path":"/metadata/finalizers"}]'` |
+| An app's name does not resolve | `dig whoami.lab.example.com @<dns_ip>`: if that fails too, `kubectl -n dns logs deploy/external-dns` (does it see the Ingress? can it update BIND?) and `kubectl -n dns logs deploy/bind` |

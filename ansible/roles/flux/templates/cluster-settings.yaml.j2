@@ -9,4 +9,5 @@ metadata:
 data:
   INGRESS_IP: "{{ ingress_ip }}"
   LB_ADDRESS_POOL: "{{ lb_address_pool }}"
-  DOMAIN: "{{ apps_domain | default('') }}"
+  DOMAIN: "{{ apps_domain }}"
+  DNS_IP: "{{ dns_ip }}"

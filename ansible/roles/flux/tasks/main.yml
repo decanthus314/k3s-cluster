@@ -9,8 +9,12 @@
       - flux_git_url is defined
       - ingress_ip is defined
       - lb_address_pool is defined
+      - apps_domain | default('') | length > 0
+      - dns_ip is defined
+      - dns_ip != ingress_ip
     fail_msg: >-
-      Set flux_git_url, lb_address_pool and ingress_ip in inventory.yml.
+      Set flux_git_url, lb_address_pool, ingress_ip, apps_domain and dns_ip
+      (a different pool address from ingress_ip) in inventory.yml.
       See inventory.example.yml and docs/setup.md.
     quiet: true
 
@@ -91,6 +95,33 @@
     stdin: "{{ lookup('file', flux_sops_age_key_file) }}"
   register: flux_sops_secret
   changed_when: "'unchanged' not in flux_sops_secret.stdout"
+  no_log: true
+
+# The password lookup creates the file with a random value the first time and
+# reads it back afterwards. Letters and digits are valid base64, which is the
+# form BIND and ExternalDNS expect.
+- name: Read or create the DNS update key on this machine
+  ansible.builtin.set_fact:
+    flux_dns_tsig_secret: >-
+      {{ lookup('ansible.builtin.password', flux_dns_tsig_secret_file,
+                length=44, chars=['ascii_letters', 'digits']) }}
+  no_log: true
+
+- name: Keep the DNS update key file private
+  ansible.builtin.file:
+    path: "{{ flux_dns_tsig_secret_file }}"
+    mode: '0600'
+  delegate_to: localhost
+  become: false
+
+# Namespace and Secret go in before Flux deploys BIND and ExternalDNS, which
+# both mount the Secret. Piped in, so the key is never written on the server.
+- name: Put the DNS update key into the cluster (dns-tsig Secret)
+  ansible.builtin.command: k3s kubectl apply -f -
+  args:
+    stdin: "{{ lookup('ansible.builtin.template', 'dns-tsig.yaml.j2') }}"
+  register: flux_dns_tsig
+  changed_when: "' configured' in flux_dns_tsig.stdout or ' created' in flux_dns_tsig.stdout"
   no_log: true
 
 - name: Point Flux at the repository

@@ -144,6 +144,29 @@ run `bash run-site.sh`.
 kubectl kustomize kubernetes/apps    # renders what Flux would apply, before substitution
 ```
 
+## DNS for apps
+
+```bash
+dig +short whoami.lab.example.com @192.168.50.241   # ask the cluster's DNS server (dns_ip)
+dig axfr lab.example.com @192.168.50.241            # refused: listing the zone needs the key
+kubectl -n dns logs deploy/external-dns --tail=30   # what it added or removed, and why
+kubectl -n dns logs deploy/bind --tail=30           # updates it accepted or refused
+kubectl -n dns get svc bind                         # EXTERNAL-IP should be your dns_ip
+```
+
+A new Ingress host appears within about a minute (ExternalDNS checks every
+minute); a removed one disappears the same way. To see every record, list the
+zone with the key, from the repo folder:
+
+```bash
+dig axfr lab.example.com @192.168.50.241 -y hmac-sha256:externaldns:$(cat .secrets/dns-tsig.secret)
+```
+
+The zone lives only in the BIND pod's memory and scratch disk. If the pod
+restarts, the zone starts empty and ExternalDNS writes every record back
+within a minute: git and the cluster's Ingress objects are the source of
+truth, not the DNS server.
+
 ## Dashboard (Headlamp)
 
 A web view of the whole cluster, with Flux's objects under the Flux entry in
