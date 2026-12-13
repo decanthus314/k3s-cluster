@@ -1,0 +1,6 @@
+---
+# Settings shared by the k3s roles. Override any of them in inventory.yml.
+
+# k3s release to install. See https://github.com/k3s-io/k3s/releases
+# Changing it and rerunning run-site.sh upgrades the cluster; go one minor version at a time.
+k3s_version: v1.37.3+k3s1

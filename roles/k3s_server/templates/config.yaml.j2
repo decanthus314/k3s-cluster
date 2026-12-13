@@ -1,0 +1,15 @@
+# Managed by Ansible (roles/k3s_server). Edit there, not here.
+node-ip: {{ ansible_host }}
+write-kubeconfig-mode: "0640"
+tls-san:
+  - {{ ansible_host }}
+  - {{ inventory_hostname }}
+# Built-in add-ons turned off (see k3s_disable in roles/k3s_server/defaults).
+disable:
+{% for addon in k3s_disable %}
+  - {{ addon }}
+{% endfor %}
+# Move pods off a dead or unreachable node after this many seconds (default 300).
+kube-apiserver-arg:
+  - default-not-ready-toleration-seconds={{ k3s_failover_seconds }}
+  - default-unreachable-toleration-seconds={{ k3s_failover_seconds }}

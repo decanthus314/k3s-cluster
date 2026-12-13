@@ -1,0 +1,60 @@
+---
+# Network config: DHCP (the router reserves each node's IP by MAC) plus a
+# watchdog that renews DHCP when the gateway disappears, e.g. after a VLAN move.
+
+- name: Install helper scripts
+  ansible.builtin.copy:
+    src: "{{ item }}"
+    dest: "/usr/local/sbin/{{ item }}"
+    mode: '0755'
+  loop: [netplan-safe-apply, net-watchdog]
+
+- name: Stage the netplan config (outside /etc/netplan, so it is not live yet)
+  ansible.builtin.template:
+    src: netplan.yaml.j2
+    dest: /etc/netplan-staged.yaml
+    mode: '0600'
+
+- name: Compare staged config with the live one
+  ansible.builtin.command: cmp -s /etc/netplan-staged.yaml {{ network_netplan_file }}
+  register: netplan_diff
+  changed_when: false
+  failed_when: false
+
+- name: Apply the new config with automatic rollback
+  when: netplan_diff.rc != 0
+  block:
+    # Runs detached on the node, so it survives this SSH connection dropping.
+    - name: Start safe apply ({{ network_confirm_timeout }}s to confirm)
+      ansible.builtin.command: >-
+        systemd-run --unit=netplan-safe-apply --collect
+        /usr/local/sbin/netplan-safe-apply /etc/netplan-staged.yaml
+        {{ network_netplan_file }} {{ network_confirm_timeout }}
+      changed_when: true
+
+    - name: Wait for the node to answer again
+      ansible.builtin.wait_for_connection:
+        delay: 10
+        timeout: "{{ network_confirm_timeout - 20 }}"
+
+    # Reaching the node at its inventory address proves the new config works.
+    - name: Confirm, so the config is kept
+      ansible.builtin.file:
+        path: /run/netplan-safe-apply.confirmed
+        state: touch
+        mode: '0644'
+
+- name: Install the watchdog service and timer
+  ansible.builtin.template:
+    src: "{{ item }}.j2"
+    dest: "/etc/systemd/system/{{ item }}"
+    mode: '0644'
+  loop: [net-watchdog.service, net-watchdog.timer]
+  register: watchdog_units
+
+- name: Enable the watchdog timer
+  ansible.builtin.systemd:
+    name: net-watchdog.timer
+    enabled: "{{ network_watchdog }}"
+    state: "{{ 'started' if network_watchdog else 'stopped' }}"
+    daemon_reload: "{{ watchdog_units.changed }}"

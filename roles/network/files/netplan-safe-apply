@@ -1,0 +1,27 @@
+#!/bin/sh
+# Applies a staged netplan file, and rolls it back unless Ansible confirms within
+# the timeout. A homemade `netplan try` that works without a terminal.
+# Usage: netplan-safe-apply <staged file> <live file> <timeout seconds>
+set -u
+staged="$1"; live="$2"; timeout="$3"
+backup=/var/lib/netplan-safe-apply/previous.yaml
+confirm=/run/netplan-safe-apply.confirmed
+
+mkdir -p "$(dirname "$backup")"
+rm -f "$confirm" "$backup"
+[ -f "$live" ] && cp -p "$live" "$backup"
+
+install -m 0600 "$staged" "$live"
+logger -t netplan-safe-apply "applying new config, waiting ${timeout}s for confirmation"
+netplan apply
+
+sleep "$timeout"
+if [ -f "$confirm" ]; then
+  logger -t netplan-safe-apply "confirmed, keeping new config"
+  exit 0
+fi
+
+logger -t netplan-safe-apply "no confirmation, rolling back"
+if [ -f "$backup" ]; then install -m 0600 "$backup" "$live"; else rm -f "$live"; fi
+netplan apply
+exit 1

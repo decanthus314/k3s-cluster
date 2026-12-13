@@ -1,0 +1,21 @@
+# Managed by Ansible (roles/k3s_addons).
+# Addresses MetalLB may hand out. Keep them outside your router's DHCP range.
+apiVersion: metallb.io/v1beta1
+kind: IPAddressPool
+metadata:
+  name: lan
+  namespace: metallb-system
+spec:
+  addresses:
+    - {{ lb_address_pool }}
+---
+# Announce the pool with ARP: one node answers for each address, and another
+# takes over (with a gratuitous ARP) if that node dies.
+apiVersion: metallb.io/v1beta1
+kind: L2Advertisement
+metadata:
+  name: lan
+  namespace: metallb-system
+spec:
+  ipAddressPools:
+    - lan

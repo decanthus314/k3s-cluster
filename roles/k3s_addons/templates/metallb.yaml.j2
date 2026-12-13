@@ -1,0 +1,18 @@
+# Managed by Ansible (roles/k3s_addons).
+# MetalLB gives LoadBalancer services an address from a pool on your LAN, and
+# moves it to another node when the announcing node dies (layer 2 mode: ARP).
+apiVersion: helm.cattle.io/v1
+kind: HelmChart
+metadata:
+  name: metallb
+  namespace: kube-system
+spec:
+  repo: https://metallb.github.io/metallb
+  chart: metallb
+  version: {{ metallb_chart_version }}
+  targetNamespace: metallb-system
+  createNamespace: true
+  valuesContent: |-
+    # frr-k8s is a routing daemon for BGP mode. Layer 2 mode does not need it.
+    frrk8s:
+      enabled: false

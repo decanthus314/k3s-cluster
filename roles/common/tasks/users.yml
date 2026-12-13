@@ -1,0 +1,31 @@
+---
+# Dynamically create users for every public key found in the files/pubkeys directory
+
+- name: Create users from pubkeys
+  ansible.builtin.user:
+    name: "{{ item | basename | splitext | first }}"
+    shell: /bin/bash
+    groups: sudo
+    append: yes
+    create_home: yes
+    state: present
+  with_fileglob:
+    - "pubkeys/*.pub"
+
+- name: Ensure passwordless sudo for pubkey users
+  ansible.builtin.copy:
+    content: |
+      {{ item | basename | splitext | first }} ALL=(ALL) NOPASSWD:ALL
+    dest: "/etc/sudoers.d/{{ item | basename | splitext | first }}"
+    mode: '0440'
+    validate: 'visudo -csf %s'
+  with_fileglob:
+    - "pubkeys/*.pub"
+
+- name: Set authorized keys for users
+  ansible.posix.authorized_key:
+    user: "{{ item | basename | splitext | first }}"
+    state: present
+    key: "{{ lookup('file', item) }}"
+  with_fileglob:
+    - "pubkeys/*.pub"

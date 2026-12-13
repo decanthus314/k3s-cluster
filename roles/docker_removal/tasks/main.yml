@@ -1,0 +1,57 @@
+---
+# Removes Docker if it is installed. k3s brings its own container runtime
+# (containerd), and Docker's firewall rules (FORWARD policy DROP) break pod
+# networking. Does nothing on machines without Docker.
+
+- name: Check for Docker
+  ansible.builtin.stat:
+    path: /usr/bin/dockerd
+  register: dockerd
+
+- name: Remove Docker
+  when: dockerd.stat.exists
+  block:
+    - name: Leave any Docker Swarm
+      ansible.builtin.command: docker swarm leave --force
+      register: leave
+      failed_when: false
+      changed_when: leave.rc == 0
+
+    - name: Stop Docker
+      ansible.builtin.systemd:
+        name: "{{ item }}"
+        state: stopped
+        enabled: false
+      loop: [docker.socket, docker.service, containerd.service]
+      failed_when: false
+
+    - name: Purge Docker packages
+      ansible.builtin.apt:
+        name:
+          - docker-ce
+          - docker-ce-cli
+          - containerd.io
+          - docker-buildx-plugin
+          - docker-compose-plugin
+          - docker-ce-rootless-extras
+          - python3-docker
+        state: absent
+        purge: true
+        autoremove: true
+
+    - name: Delete Docker data, config and apt source
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: absent
+      loop:
+        - /var/lib/docker
+        - /var/lib/containerd
+        - /etc/docker
+        - /etc/apt/sources.list.d/download_docker_com_linux_ubuntu.list
+        - /etc/apt/keyrings/docker.asc
+
+    # Docker leaves iptables rules (FORWARD policy DROP) and bridges behind
+    # that break pod networking. A reboot clears them.
+    - name: Reboot to clear Docker networking leftovers
+      ansible.builtin.reboot:
+        msg: "Rebooting after Docker removal"

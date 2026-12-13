@@ -1,0 +1,12 @@
+---
+# Switches nodes to DHCP (IPs reserved by MAC in the router) and installs the
+# network watchdog. One node at a time, worker3 first as the canary.
+# Usage: ansible-playbook network.yml        (or one node: --limit worker3)
+
+- name: Network config
+  hosts: k3s_cluster
+  order: reverse_inventory
+  become: true
+  serial: 1
+  roles:
+    - network

@@ -1,0 +1,64 @@
+---
+# First-time setup of a fresh Ubuntu install: hostname, the 'ansible' user with
+# your SSH key and passwordless sudo, package updates, reboot.
+# Before running, reserve the node's inventory address for its MAC in your
+# router; the node takes that address on the reboot at the end.
+# Usage: bash run-bootstrap.sh   (see docs/setup.md, step 7)
+
+- name: Setup Dynamic Host
+  hosts: localhost
+  gather_facts: no
+
+  tasks:
+    - name: Dynamically configure target host for initial connection
+      ansible.builtin.add_host:
+        name: "{{ target_hostname }}"
+        ansible_host: "{{ current_ip }}"
+        ansible_user: "{{ bootstrap_user }}"
+
+- name: Bootstrap Node
+  hosts: "{{ target_hostname }}"
+  gather_facts: yes
+  become: yes
+  vars:
+    # Public half of the key in ansible.cfg (private_key_file).
+    ansible_public_key_file: "{{ lookup('env', 'HOME') }}/.ssh/ansible_key.pub"
+
+  tasks:
+    - name: Set hostname
+      ansible.builtin.hostname:
+        name: "{{ inventory_hostname }}"
+
+    - name: Add 'ansible' user
+      ansible.builtin.user:
+        name: ansible
+        shell: /bin/bash
+        groups: sudo
+        append: yes
+        state: present
+        create_home: yes
+
+    - name: Set passwordless sudo for 'ansible' user
+      ansible.builtin.copy:
+        content: |
+          ansible ALL=(ALL) NOPASSWD:ALL
+        dest: /etc/sudoers.d/ansible
+        mode: '0440'
+        validate: 'visudo -csf %s'
+
+    - name: Add dedicated Ansible public key to 'ansible' user
+      ansible.posix.authorized_key:
+        user: ansible
+        state: present
+        key: "{{ lookup('file', ansible_public_key_file) }}"
+
+    - name: Run apt update and upgrade
+      ansible.builtin.apt:
+        update_cache: yes
+        upgrade: full
+
+    - name: Reboot to apply hostname, kernel updates and reserved IP
+      ansible.builtin.reboot:
+        msg: "Rebooting for bootstrap configuration to take effect."
+        post_reboot_delay: 20
+      ignore_errors: true

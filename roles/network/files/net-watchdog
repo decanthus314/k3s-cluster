@@ -1,0 +1,24 @@
+#!/bin/sh
+# If the default gateway stops answering, restart DHCP on the interface.
+# This is how a node picks up its new address after its switch port moves to
+# another VLAN. Run by net-watchdog.timer every 30 seconds.
+set -u
+iface="$1"
+state=/run/net-watchdog.failures
+threshold=2
+
+gw=$(ip -4 route show default dev "$iface" 2>/dev/null | awk '{print $3; exit}')
+if [ -n "$gw" ] && ping -c 3 -W 2 -I "$iface" "$gw" >/dev/null 2>&1; then
+  rm -f "$state"
+  exit 0
+fi
+
+failures=$(( $(cat "$state" 2>/dev/null || echo 0) + 1 ))
+echo "$failures" > "$state"
+logger -t net-watchdog "gateway '${gw:-none}' not answering on $iface (${failures}/${threshold})"
+
+if [ "$failures" -ge "$threshold" ]; then
+  logger -t net-watchdog "restarting DHCP on $iface"
+  networkctl reconfigure "$iface"
+  rm -f "$state"
+fi

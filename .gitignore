@@ -1,0 +1,13 @@
+# Secrets and identifying material: never commit these.
+# Private SSH key
+.ssh/
+# Cluster admin credentials (written by run-site.sh)
+kubeconfig
+# Public keys are not secret, but they link the repo to your accounts
+roles/common/files/ansible_key.pub
+roles/common/files/pubkeys/*.pub
+# Your machines and NAS (copy of inventory.example.yml)
+inventory.yml
+# SOPS age private key (keep a copy in your password manager)
+.secrets/
+*.agekey

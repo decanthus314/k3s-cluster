@@ -1,0 +1,11 @@
+# Managed by Ansible (roles/network)
+[Unit]
+Description=Check the default gateway every 30 seconds
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=30s
+AccuracySec=5s
+
+[Install]
+WantedBy=timers.target

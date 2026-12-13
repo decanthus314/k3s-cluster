@@ -1,0 +1,35 @@
+# Managed by Ansible (roles/k3s_addons). k3s applies every file in this
+# directory automatically and installs HelmChart resources with its Helm controller.
+apiVersion: helm.cattle.io/v1
+kind: HelmChart
+metadata:
+  name: csi-driver-nfs
+  namespace: kube-system
+spec:
+  repo: https://raw.githubusercontent.com/kubernetes-csi/csi-driver-nfs/master/charts
+  chart: csi-driver-nfs
+  version: {{ nfs_csi_chart_version }}
+  targetNamespace: kube-system
+  valuesContent: |-
+    externalSnapshotter:
+      enabled: false
+{% for sc in nfs_storage_classes %}
+---
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: {{ sc.name }}
+  annotations:
+    storageclass.kubernetes.io/is-default-class: "{{ sc.default | string | lower }}"
+provisioner: nfs.csi.k8s.io
+parameters:
+  server: {{ nfs_server }}
+  share: {{ sc.share }}
+  # One readable folder per volume: <namespace>-<claim>-<volume id>
+  subDir: ${pvc.metadata.namespace}-${pvc.metadata.name}-${pv.metadata.name}
+  # Deleting a claim renames its folder to archived-... instead of erasing it.
+  onDelete: archive
+reclaimPolicy: Delete
+volumeBindingMode: Immediate
+allowVolumeExpansion: true
+{% endfor %}

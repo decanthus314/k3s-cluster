@@ -1,0 +1,11 @@
+# Managed by Ansible (roles/network). Edit there, not here.
+# Addresses come from DHCP; the router hands each node a fixed IP by MAC address.
+network:
+  version: 2
+  renderer: networkd
+  ethernets:
+    {{ network_interface }}:
+      dhcp4: true
+      # Identify by MAC so the router's MAC reservation matches.
+      dhcp-identifier: mac
+      dhcp6: false

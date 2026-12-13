@@ -1,0 +1,10 @@
+---
+# Interface carrying the default route (detected).
+network_interface: "{{ ansible_default_ipv4.interface }}"
+network_netplan_file: /etc/netplan/99-ansible-network.yaml
+# Seconds the node waits for Ansible to confirm a new config before rolling back.
+network_confirm_timeout: 120
+# Renew DHCP when the gateway disappears. Turn on (true) while moving nodes to
+# another VLAN; off otherwise, since a firewall rule that blocks ping to the
+# gateway would make it reset the network every minute.
+network_watchdog: false

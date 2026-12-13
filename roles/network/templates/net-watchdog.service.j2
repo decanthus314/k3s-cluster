@@ -1,0 +1,7 @@
+# Managed by Ansible (roles/network)
+[Unit]
+Description=Restart DHCP if the default gateway stops answering
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/net-watchdog {{ network_interface }}

@@ -1,0 +1,59 @@
+# Copy this file to inventory.yml and fill in your own machines and NAS.
+# inventory.yml is gitignored, so your addresses stay out of the repo.
+#
+#   cp inventory.example.yml inventory.yml
+#
+# Host names (server1, worker1, ...) become the machines' hostnames and the
+# Kubernetes node names. Use any names you like.
+
+all:
+  vars:
+    # Your NAS. Every node must be allowed to mount these shares over NFS
+    # with read/write and no root squash: see docs/setup.md.
+    nfs_server: 192.168.50.10
+    nfs_storage_classes:
+      - name: nfs-fast          # becomes a Kubernetes StorageClass name
+        share: /volume1/fast    # the export path, as `showmount -e <nas>` lists it
+        default: true           # used when an app does not ask for a class
+      # A second share is optional. Delete this entry if you have one share.
+      - name: nfs-bulk
+        share: /volume2/bulk
+        default: false
+
+    # Addresses MetalLB may give LoadBalancer services. They must be free and
+    # outside your router's DHCP range.
+    lb_address_pool: 192.168.50.240-192.168.50.250
+    # The floating address all web traffic enters through (Traefik). Pick one
+    # from the pool, then point a wildcard DNS record at it, e.g.
+    # *.lab.example.com -> 192.168.50.240 (see docs/setup.md).
+    ingress_ip: 192.168.50.240
+
+    # Optional overrides. Defaults live in roles/*/defaults/main.yml.
+    # k3s_version: v1.37.3+k3s1
+    # k3s_failover_seconds: 30
+    # traefik_replicas: 2
+
+  children:
+    # The control plane. Exactly one host. More than one is NOT supported:
+    # each extra server would start its own separate cluster. See README,
+    # "What this is, and what it isn't".
+    k3s_server:
+      hosts:
+        server1:
+          ansible_host: 192.168.50.20
+
+    # Worker nodes. One or more; three or more gives room to fail over.
+    k3s_agents:
+      hosts:
+        worker1:
+          ansible_host: 192.168.50.21
+        worker2:
+          ansible_host: 192.168.50.22
+        worker3:
+          ansible_host: 192.168.50.23
+
+    # Every node. Leave as is.
+    k3s_cluster:
+      children:
+        k3s_server:
+        k3s_agents:

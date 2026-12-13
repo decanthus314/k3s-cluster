@@ -1,0 +1,124 @@
+# Failover demo. Apply:  kubectl apply -f apps/demo/demo.yaml
+# Remove:                kubectl delete -f apps/demo/demo.yaml
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: demo
+---
+# Stateless: 3 copies of a web server that replies with its pod and node name.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: whoami
+  namespace: demo
+spec:
+  replicas: 3
+  selector:
+    matchLabels: {app: whoami}
+  template:
+    metadata:
+      labels: {app: whoami}
+    spec:
+      # Prefer one replica per node, so losing a node only loses one copy.
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels: {app: whoami}
+      containers:
+        - name: whoami
+          image: traefik/whoami:v1.11
+          args: ["--port", "8080"]
+          ports:
+            - containerPort: 8080
+          env:
+            - name: WHOAMI_NAME
+              valueFrom:
+                fieldRef: {fieldPath: spec.nodeName}
+          resources:
+            requests: {cpu: 10m, memory: 16Mi}
+            limits: {memory: 64Mi}
+          readinessProbe:
+            httpGet: {path: /health, port: 8080}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: whoami
+  namespace: demo
+spec:
+  selector: {app: whoami}
+  ports:
+    - port: 80
+      targetPort: 8080
+---
+# Traefik (bundled with k3s) listens on port 80 of every node.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: whoami
+  namespace: demo
+spec:
+  rules:
+    - http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: whoami
+                port:
+                  number: 80
+---
+# Stateful: a volume on the NAS, from the default storage class.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: logger-data
+  namespace: demo
+spec:
+  accessModes: [ReadWriteMany]
+  resources:
+    requests:
+      storage: 1Gi
+---
+# Writes "<time> <node>" to the NAS every 10 seconds. If its node dies it is
+# restarted elsewhere and keeps appending to the same file.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: logger
+  namespace: demo
+spec:
+  replicas: 1
+  # Single writer: stop the old pod before starting the new one. The default
+  # (RollingUpdate) runs both at once for a while, so two copies would write
+  # to the same file. Use Recreate for databases and most home-server apps.
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels: {app: logger}
+  template:
+    metadata:
+      labels: {app: logger}
+    spec:
+      containers:
+        - name: logger
+          image: busybox:1.37
+          # trap: exit at once on SIGTERM instead of waiting out the 30s grace period
+          command: ["sh", "-c", "trap 'exit 0' TERM; while true; do echo \"$(date -u +%FT%TZ) $NODE\" >> /data/log.txt; sleep 10 & wait $!; done"]
+          env:
+            - name: NODE
+              valueFrom:
+                fieldRef: {fieldPath: spec.nodeName}
+          resources:
+            requests: {cpu: 5m, memory: 8Mi}
+            limits: {memory: 32Mi}
+          volumeMounts:
+            - name: data
+              mountPath: /data
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: logger-data

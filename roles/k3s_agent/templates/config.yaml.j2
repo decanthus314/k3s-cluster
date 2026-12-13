@@ -1,0 +1,4 @@
+# Managed by Ansible (roles/k3s_agent). Edit there, not here.
+server: https://{{ k3s_server_ip }}:6443
+token: {{ hostvars[groups['k3s_server'][0]]['k3s_token'] }}
+node-ip: {{ ansible_host }}

@@ -1,0 +1,29 @@
+---
+# Checks run on the control machine before any node is touched.
+# Imported at the start of site.yml and upgrade.yml.
+
+- name: Preflight checks
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  tasks:
+    - name: Exactly one k3s server
+      ansible.builtin.assert:
+        that:
+          - groups['k3s_server'] | default([]) | length == 1
+        fail_msg: >-
+          inventory.yml lists {{ groups['k3s_server'] | default([]) | length }}
+          hosts under k3s_server ({{ groups['k3s_server'] | default([]) | join(', ') }}).
+          This project supports exactly one server: with more, each would start
+          its own separate cluster instead of forming one redundant control
+          plane. Move the extra hosts to k3s_agents. See README, "What this is,
+          and what it isn't".
+        quiet: true
+
+    - name: At least one worker
+      ansible.builtin.assert:
+        that:
+          - groups['k3s_agents'] | default([]) | length >= 1
+        fail_msg: >-
+          inventory.yml lists no hosts under k3s_agents. Add at least one worker.
+        quiet: true

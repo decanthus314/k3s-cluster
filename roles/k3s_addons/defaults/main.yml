@@ -1,0 +1,15 @@
+---
+# NFS CSI driver chart. See https://github.com/kubernetes-csi/csi-driver-nfs/releases
+nfs_csi_chart_version: 4.13.6
+
+# MetalLB chart. See https://github.com/metallb/metallb/releases
+metallb_chart_version: 0.16.2
+
+# Traefik replicas, spread one per node.
+traefik_replicas: 2
+
+# Set these in inventory.yml (see inventory.example.yml):
+#   nfs_server: address of the NAS
+#   nfs_storage_classes: list of {name, share, default}
+#   lb_address_pool: addresses MetalLB may hand out, outside DHCP (e.g. 192.168.50.240-192.168.50.250)
+#   ingress_ip: the address from that pool that Traefik uses (e.g. 192.168.50.240)
