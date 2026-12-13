@@ -86,8 +86,10 @@ Common pod states and what they mean:
 | ImagePullBackOff | Image name or tag wrong, or registry unreachable | `describe pod` |
 | OOMKilled | Hit its memory limit | Raise `resources.limits.memory` |
 
-Changing workloads: **edit the files in `kubernetes/`, commit and push.**
-Flux applies the change within a minute or two. Changes made with
+Changing workloads: **edit the files in `kubernetes/` on a branch, open a pull
+request, and merge it once CI passes.** `main` only accepts changes through
+pull requests (see "Checks before merge"); Flux applies a merge within a
+minute or two. Changes made with
 `kubectl apply`, `edit` or `scale` to anything Flux manages are reverted at
 its next pass (within ten minutes); that is the point.
 
