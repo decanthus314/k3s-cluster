@@ -15,3 +15,8 @@ flux_git_interval: 1m
 # age private key that decrypts SOPS secrets. It is copied into the cluster as
 # the sops-age Secret. Gitignored; keep a copy in your password manager.
 flux_sops_age_key_file: "{{ playbook_dir | dirname }}/.secrets/age.agekey"
+
+# Shared key (TSIG) that lets ExternalDNS update the in-cluster DNS server.
+# Generated on the first run if the file does not exist, then copied into the
+# cluster as the dns-tsig Secret. Never committed; gitignored like the age key.
+flux_dns_tsig_secret_file: "{{ playbook_dir | dirname }}/.secrets/dns-tsig.secret"

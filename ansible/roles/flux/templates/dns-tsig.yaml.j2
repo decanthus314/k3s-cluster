@@ -1,0 +1,20 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: dns
+---
+# Shared key for RFC 2136 dynamic updates. BIND reads tsig.key; ExternalDNS
+# reads secret. Applied by Ansible (roles/flux); never stored in git.
+apiVersion: v1
+kind: Secret
+metadata:
+  name: dns-tsig
+  namespace: dns
+type: Opaque
+stringData:
+  secret: "{{ flux_dns_tsig_secret }}"
+  tsig.key: |
+    key "externaldns" {
+      algorithm hmac-sha256;
+      secret "{{ flux_dns_tsig_secret }}";
+    };

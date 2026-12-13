@@ -23,6 +23,8 @@ Flux deploys everything else from this repository:
   are reverted
 - **encrypted secrets**: passwords are committed encrypted with SOPS and age,
   and only the cluster can decrypt them
+- **automatic DNS**: every app's hostname is published by ExternalDNS to a DNS
+  server in the cluster, which your router forwards your lab domain to
 - a **demo app** to watch failover happen
 - a **dashboard** (Headlamp, with its Flux plugin) to see all of it in a browser
 
@@ -140,6 +142,7 @@ kubernetes/              the cluster: everything Flux deploys
     controllers/         MetalLB, NFS CSI driver (HelmReleases)
     configs/             MetalLB address pool (needs the controllers' CRDs)
     ingress/             Traefik behind the floating IP
+    dns/                 BIND (authoritative for apps_domain) and ExternalDNS
   apps/                  one folder per app; demo/ is the failover demo
 .sops.yaml               which files SOPS encrypts, and with which age public key
 docs/
@@ -220,11 +223,21 @@ for it; if that node dies, another takes over within seconds and announces
 itself with a gratuitous ARP, the same idea as VRRP and keepalived. The
 address is never configured on a network interface: the speaker answers ARP
 from userspace and kube-proxy forwards the packets. Traefik runs two replicas
-on different nodes and routes each request by hostname, so one DNS record per
-app (or a wildcard) points everything at one address. k3s's built-in
+on different nodes and routes each request by hostname, so every app name
+points at one address. k3s's built-in
 ServiceLB, which publishes services on every node's own address instead, is
 turned off. See which node holds the address with
 `kubectl get servicel2statuses -A`.
+
+**DNS for apps (split horizon).** The cluster is authoritative for your lab
+domain: a BIND server behind its own floating IP (`dns_ip`) answers for it,
+and your router forwards just that domain there. ExternalDNS watches Ingress
+objects and writes a record for each hostname into BIND with RFC 2136 dynamic
+updates, signed with a key (TSIG) that Ansible generates and keeps out of git.
+It also writes ownership records (TXT), so it only ever changes names it
+created. The names exist only on your network; nothing is published in public
+DNS. RFC 2136 is the same protocol enterprise DNS (BIND, Infoblox, Windows DNS)
+accepts, and ExternalDNS also speaks to cloud DNS services.
 
 **Network changes without a console.** Switching a remote machine's network
 config is the classic way to lock yourself out. The network role applies a
@@ -295,8 +308,8 @@ backups, troubleshooting) are in [docs/operations.md](docs/operations.md).
   when its file locking misbehaves: give those `strategy: Recreate`, a single
   replica, and backups, or run their database somewhere else.
 - TLS for ingress with cert-manager.
-- Automatic DNS for apps: forward your lab domain from the router to CoreDNS
-  with the k8s_gateway plugin, so every Ingress hostname resolves by itself.
+- A secondary DNS server: a second BIND that copies the zone from the first
+  with zone transfers (NOTIFY/IXFR), so app names survive losing the primary.
 - Run CoreDNS with several replicas on the workers, so service names survive
   the server going down.
 - MetalLB in BGP mode, peering with your router, so traffic spreads across

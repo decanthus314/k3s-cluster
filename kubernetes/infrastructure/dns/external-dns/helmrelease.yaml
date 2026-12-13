@@ -1,0 +1,57 @@
+# ExternalDNS watches Ingress objects and keeps a DNS record for each hostname
+# under ${DOMAIN}, pointing at the address the Ingress is served on (the
+# ingress floating IP). Add an Ingress and its name resolves within a minute;
+# remove it and the record goes. It writes to the BIND server next to it with
+# RFC 2136 dynamic updates, the same protocol Infoblox, Windows DNS and
+# PowerDNS accept, so this setup carries over to enterprise DNS.
+# Releases: https://github.com/kubernetes-sigs/external-dns/releases
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: external-dns
+  namespace: dns
+spec:
+  interval: 1h
+  chart:
+    spec:
+      chart: external-dns
+      version: 1.24.0
+      sourceRef:
+        kind: HelmRepository
+        name: external-dns
+        namespace: flux-system
+  install:
+    remediation:
+      retries: 3
+  upgrade:
+    remediation:
+      retries: 3
+  values:
+    provider:
+      name: rfc2136
+    sources: [ingress]
+    domainFilters: ["${DOMAIN}"]
+    # sync: delete records whose Ingress is gone (upsert-only would leave them).
+    policy: sync
+    # Ownership records (TXT) mark which names this cluster created, so it
+    # never touches records someone else added to the zone.
+    registry: txt
+    txtOwnerId: k3s-lab
+    interval: 1m
+    env:
+      - name: TSIG_SECRET
+        valueFrom:
+          secretKeyRef: {name: dns-tsig, key: secret}
+    extraArgs:
+      - --rfc2136-host=bind.dns.svc.cluster.local
+      - --rfc2136-port=53
+      - --rfc2136-zone=${DOMAIN}
+      - --rfc2136-tsig-keyname=externaldns
+      # Kubernetes fills in $(TSIG_SECRET) from the env entry above.
+      - --rfc2136-tsig-secret=$(TSIG_SECRET)
+      - --rfc2136-tsig-secret-alg=hmac-sha256
+      # List the zone's records with a signed zone transfer.
+      - --rfc2136-tsig-axfr
+    resources:
+      requests: {cpu: 10m, memory: 32Mi}
+      limits: {memory: 128Mi}

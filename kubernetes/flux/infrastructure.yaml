@@ -2,6 +2,7 @@
 #   controllers  MetalLB and the NFS CSI driver (their CRDs and webhooks)
 #   configs      objects that need those CRDs (the MetalLB address pool)
 #   ingress      Traefik, which needs the pool to get its floating IP
+#   dns          BIND and ExternalDNS, which also need the pool (for dns_ip)
 # ${VARS} come from the cluster-settings ConfigMap that Ansible creates from
 # inventory.yml, so addresses never appear in git.
 apiVersion: kustomize.toolkit.fluxcd.io/v1
@@ -57,6 +58,28 @@ spec:
     kind: GitRepository
     name: flux-system
   path: ./kubernetes/infrastructure/ingress
+  prune: true
+  wait: true
+  postBuild:
+    substituteFrom:
+      - kind: ConfigMap
+        name: cluster-settings
+---
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  name: infra-dns
+  namespace: flux-system
+spec:
+  dependsOn:
+    - name: infra-configs
+  interval: 10m
+  retryInterval: 1m
+  timeout: 10m
+  sourceRef:
+    kind: GitRepository
+    name: flux-system
+  path: ./kubernetes/infrastructure/dns
   prune: true
   wait: true
   postBuild:

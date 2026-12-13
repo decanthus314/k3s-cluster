@@ -1,0 +1,69 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: bind
+  namespace: dns
+spec:
+  # One server. Dynamic updates land on whichever copy receives them, so two
+  # independent copies would hold different records. Enterprise setups run a
+  # primary that pushes the zone to secondaries (zone transfers) instead.
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels: {app: bind}
+  template:
+    metadata:
+      labels: {app: bind}
+    spec:
+      # Dynamic updates need a writable zone file, and ConfigMaps are read-only:
+      # copy the starting zone into a scratch volume first.
+      initContainers:
+        - name: seed-zone
+          image: internetsystemsconsortium/bind9:9.20@sha256:978201d91548ec63c3b1c1befd5e6a3c9fa127f79f9058fd82d8e3493fe90ce1
+          command: [sh, -c, "cp /config/db.zone /var/lib/bind/db.zone && chown -R bind:bind /var/lib/bind"]
+          volumeMounts:
+            - {name: config, mountPath: /config}
+            - {name: zone, mountPath: /var/lib/bind}
+      containers:
+        - name: bind
+          # Tag for readers, digest so the image cannot change underneath it.
+          image: internetsystemsconsortium/bind9:9.20@sha256:978201d91548ec63c3b1c1befd5e6a3c9fa127f79f9058fd82d8e3493fe90ce1
+          # -g: stay in the foreground and log to stderr (kubectl logs).
+          args: ["-g", "-c", "/etc/bind/named.conf"]
+          ports:
+            - {name: dns-udp, containerPort: 53, protocol: UDP}
+            - {name: dns-tcp, containerPort: 53, protocol: TCP}
+          readinessProbe:
+            tcpSocket: {port: 53}
+            periodSeconds: 5
+          livenessProbe:
+            tcpSocket: {port: 53}
+            periodSeconds: 20
+          resources:
+            requests: {cpu: 10m, memory: 32Mi}
+            limits: {memory: 128Mi}
+          volumeMounts:
+            - {name: config, mountPath: /etc/bind/named.conf, subPath: named.conf}
+            - {name: tsig, mountPath: /etc/bind/tsig, readOnly: true}
+            - {name: zone, mountPath: /var/lib/bind}
+            - {name: cache, mountPath: /var/cache/bind}
+      volumes:
+        - name: config
+          configMap: {name: bind-config}
+        - name: tsig
+          secret:
+            secretName: dns-tsig
+            items: [{key: tsig.key, path: tsig.key}]
+        - name: zone
+          emptyDir: {}
+        - name: cache
+          emptyDir: {}
+      # Prefer workers: if the server dies, pods there are not rescheduled.
+      affinity:
+        nodeAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              preference:
+                matchExpressions:
+                  - {key: node-role.kubernetes.io/control-plane, operator: DoesNotExist}
