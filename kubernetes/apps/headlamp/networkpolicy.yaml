@@ -1,0 +1,72 @@
+# Network isolation for Headlamp: the app baseline (deny everything, allow
+# DNS, allow Traefik in; see apps/demo/networkpolicy.yaml) plus the one thing
+# Headlamp needs: the Kubernetes API.
+
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny
+  namespace: headlamp
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-dns
+  namespace: headlamp
+spec:
+  podSelector: {}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: kube-system}
+          podSelector:
+            matchLabels: {k8s-app: kube-dns}
+      ports:
+        - {protocol: UDP, port: 53}
+        - {protocol: TCP, port: 53}
+---
+# The web UI, through Traefik only. 4466 is the chart's container port.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-from-traefik
+  namespace: headlamp
+spec:
+  podSelector:
+    matchLabels: {app.kubernetes.io/name: headlamp}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: traefik}
+          podSelector:
+            matchLabels: {app.kubernetes.io/name: traefik}
+      ports:
+        - {protocol: TCP, port: 4466}
+---
+# Headlamp acts on the cluster through the API server, with the token you log
+# in with. Pods call it at the kubernetes Service (10.43.0.1:443), but the
+# policy sees the address after that is translated: a server node on 6443.
+# Any private address rather than the server's own, so nothing site-specific
+# goes in git and the rule still holds with several servers. Only API servers
+# listen on 6443.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-api-server
+  namespace: headlamp
+spec:
+  podSelector:
+    matchLabels: {app.kubernetes.io/name: headlamp}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - ipBlock: {cidr: 10.0.0.0/8}
+        - ipBlock: {cidr: 172.16.0.0/12}
+        - ipBlock: {cidr: 192.168.0.0/16}
+      ports:
+        - {protocol: TCP, port: 6443}
