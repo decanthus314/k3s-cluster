@@ -50,8 +50,12 @@ spec:
       # Kubernetes fills in $(TSIG_SECRET) from the env entry above.
       - --rfc2136-tsig-secret=$(TSIG_SECRET)
       - --rfc2136-tsig-secret-alg=hmac-sha256
-      # List the zone's records with a signed zone transfer.
-      - --rfc2136-tsig-axfr
+      # List the zone's records with a zone transfer (signed with the key).
+      - --rfc2136-axfr
+      # The provider writes TTL 0 (never cache) unless told otherwise. The
+      # records point at a floating IP that does not change, so let resolvers
+      # cache them like the rest of the zone ($TTL in bind/config.yaml).
+      - --rfc2136-min-ttl=300s
     resources:
       requests: {cpu: 10m, memory: 32Mi}
       limits: {memory: 128Mi}
