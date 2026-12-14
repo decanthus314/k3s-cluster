@@ -309,15 +309,15 @@ Check the policies hold (from the logger pod, which may only use DNS):
 ```bash
 kubectl get networkpolicy -A
 curl http://<ingress_ip>/                                            # whoami still answers through Traefik
-kubectl -n demo exec deploy/logger -- nslookup whoami.demo            # DNS allowed
-kubectl -n demo exec deploy/logger -- wget -q -T 3 -O- http://whoami  # times out: same namespace, no policy
-kubectl -n demo exec deploy/logger -- wget -q -T 3 -O- http://headlamp.headlamp  # times out
+kubectl -n demo exec deploy/logger -- nslookup whoami.demo.svc.cluster.local  # DNS allowed
+kubectl -n demo exec deploy/logger -- wget -q -T 3 -O- http://whoami  # refused: same namespace, no policy
+kubectl -n demo exec deploy/logger -- wget -q -T 3 -O- http://headlamp.headlamp  # refused
 kubectl -n demo exec deploy/logger -- sh -c 'nc -w 3 <nfs_server> 2049 </dev/null && echo open'  # no 'open': no NAS from pods
-kubectl -n demo exec deploy/logger -- wget -q -T 3 -O- http://example.com        # times out: no internet
+kubectl -n demo exec deploy/logger -- wget -q -T 3 -O- http://example.com        # refused: no internet
 ```
 
-A connection that times out (rather than being refused) is the sign of a
-policy drop. To find out whether a policy is the cause, list the namespace's
+k3s rejects a blocked connection, so it shows up as "Connection refused", the
+same as a port nothing listens on. To find out whether a policy is the cause, list the namespace's
 policies (`kubectl -n <ns> get networkpolicy -o yaml`) and compare their pod
 selectors and ports with `kubectl -n <ns> get pods --show-labels` and the
 containers' ports.
@@ -419,7 +419,7 @@ you still have the age key. What git cannot restore is app data on the NAS.
 | Pods stuck Pending | `kubectl describe pod`: resources, or an unbound volume |
 | Volume will not mount | `showmount -e <nas>` from the node; NAS NFS permissions ([setup.md](setup.md#6-prepare-the-nas)); csi-nfs-controller logs |
 | Site not reachable | Does the name resolve to `ingress_ip` (`nslookup app.lab.example.com`)? Does `curl http://<ingress_ip>/` answer? Then `kubectl get ingress,svc,endpointslices -n <ns>` and `kubectl logs -n traefik deploy/traefik` |
-| An app times out after adding it (or Traefik returns 504) | Its NetworkPolicies: does `allow-from-traefik` select the pod's labels and its container port? Does it need egress the policies do not allow? ([Network policies](#network-policies)) |
+| An app fails after adding it (Traefik returns 502 Bad Gateway) | Its NetworkPolicies: does `allow-from-traefik` select the pod's labels and its container port? Does it need egress the policies do not allow? ([Network policies](#network-policies)) |
 | Traefik has no EXTERNAL-IP (pending) | `kubectl get ipaddresspool -n metallb-system`; is `ingress_ip` inside `lb_address_pool`? MetalLB controller logs |
 | Node lost its address | Console in; `journalctl -t netplan-safe-apply`; check its DHCP reservation in the router |
 | A change you pushed has not appeared | `flux get kustomizations`: is it at your latest commit, or failing? `flux reconcile kustomization flux-system --with-source` to sync now |

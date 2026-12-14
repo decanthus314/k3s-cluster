@@ -55,9 +55,9 @@ what it does and why.
 - **Hardened for production or the internet.** It mostly uses k3s defaults.
   NFS trusts the nodes (no root squash, no Kerberos), and the admin kubeconfig
   has full control. Network policies isolate each namespace (see
-  [docs/operations.md](docs/operations.md#network-policies)), but app
-  namespaces may still reach the internet, and `kube-system`, `flux-system`
-  and `metallb-system` are not locked down. Keep it on a private network or
+  [docs/operations.md](docs/operations.md#network-policies)), but `traefik`
+  and `dns` may still connect out anywhere, `flux-system` has only Flux's own
+  policies, and `kube-system` and `metallb-system` are not locked down. Keep it on a private network or
   VLAN, and put nothing on the internet without adding TLS and authentication
   first.
 - **Backed up for you.** App data on the NAS and the cluster state on the
@@ -335,8 +335,9 @@ backups, troubleshooting) are in [docs/operations.md](docs/operations.md).
   Discord, Slack or a webhook.
 - Monitoring with kube-prometheus-stack (Prometheus and Grafana). Its
   Prometheus needs a policy in each namespace it scrapes.
-- Tighter egress: limit app namespaces to the internet with the private
-  ranges carved out, then by hostname with Cilium's FQDN policies or an
-  egress proxy (plain NetworkPolicy only knows addresses and ports).
+- Tighter egress: limit `traefik` and `dns` to what they connect to, and
+  apps that call outside services to particular hostnames, with Cilium's FQDN
+  policies or an egress proxy (plain NetworkPolicy only knows addresses and
+  ports).
 - Root squash or a separate export per app on the NAS, so a node, or a pod
   that slips past its policies, cannot read every app's data.
