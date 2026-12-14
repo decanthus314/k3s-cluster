@@ -166,8 +166,8 @@ Secrets stay out of the repo: `inventory.yml`, `kubeconfig`, `.ssh/`, `.secrets/
 (the age key) and public keys are gitignored, and the k3s join token never
 leaves the nodes. Site-specific values (addresses, domain) reach Flux through
 a `cluster-settings` ConfigMap that Ansible creates from `inventory.yml`, and
-manifests refer to them as `${INGRESS_IP}`, `${LB_ADDRESS_POOL}`, `${DOMAIN}`,
-`${DNS_IP}` and `${API_SERVER_IP}`.
+manifests refer to them as `${INGRESS_IP}`, `${LB_ADDRESS_POOL}`, `${DOMAIN}`
+and `${DNS_IP}`.
 
 ## How it works
 

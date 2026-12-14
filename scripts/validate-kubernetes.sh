@@ -38,7 +38,7 @@ section() { echo; echo "== $*"; }
 section "Substitution variables (from ansible/roles/flux/templates/cluster-settings.yaml.j2)"
 mapfile -t VARS < <(grep -oE '^  [A-Z_][A-Z0-9_]*:' ansible/roles/flux/templates/cluster-settings.yaml.j2 | tr -d ' :')
 for v in "${VARS[@]}"; do export "$v=placeholder-$v"; done
-export INGRESS_IP=192.0.2.10 LB_ADDRESS_POOL=192.0.2.10-192.0.2.20 DOMAIN=example.test DNS_IP=192.0.2.11 API_SERVER_IP=192.0.2.1
+export INGRESS_IP=192.0.2.10 LB_ADDRESS_POOL=192.0.2.10-192.0.2.20 DOMAIN=example.test DNS_IP=192.0.2.11
 echo "${VARS[*]}"
 
 # The Flux entry point plus every path its Kustomizations point at.

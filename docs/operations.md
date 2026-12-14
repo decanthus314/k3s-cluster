@@ -276,7 +276,7 @@ next to its app:
 | Namespace | In | Out |
 |---|---|---|
 | `demo` | whoami: from Traefik on 8080 | DNS only |
-| `headlamp` | from Traefik on 4466 | DNS, the API server (`API_SERVER_IP`:6443) |
+| `headlamp` | from Traefik on 4466 | DNS, the API server (6443 on private addresses) |
 | `traefik` | 8000 and 8443 from anywhere (the front door) | anything |
 | `dns` | BIND: 53 from anywhere (your router) | anything |
 | `flux-system` | Flux's own policies, from its install manifest | anything |
