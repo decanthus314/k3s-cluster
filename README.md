@@ -27,6 +27,8 @@ Flux deploys everything else from this repository:
   server in the cluster, which your router forwards your lab domain to
 - a **demo app** to watch failover happen
 - a **dashboard** (Headlamp, with its Flux plugin) to see all of it in a browser
+- **network isolation**: each namespace denies traffic by default and allows
+  only what its apps need, and CI fails any namespace without that baseline
 
 The repo is written to be read: every role, template and setting explains
 what it does and why.
@@ -50,11 +52,14 @@ what it does and why.
   API address. See "Ideas for what to learn next".
 - **Highly available storage.** The NAS is a single point of failure for
   every app that keeps data.
-- **Hardened for production or the internet.** It uses k3s defaults. NFS
-  trusts the nodes (no root squash, no Kerberos), there are no network
-  policies between apps, and the admin kubeconfig has full control. Keep it on
-  a private network or VLAN, and put nothing on the internet without adding
-  TLS and authentication first.
+- **Hardened for production or the internet.** It mostly uses k3s defaults.
+  NFS trusts the nodes (no root squash, no Kerberos), and the admin kubeconfig
+  has full control. Network policies isolate each namespace (see
+  [docs/operations.md](docs/operations.md#network-policies)), but app
+  namespaces may still reach the internet, and `kube-system`, `flux-system`
+  and `metallb-system` are not locked down. Keep it on a private network or
+  VLAN, and put nothing on the internet without adding TLS and authentication
+  first.
 - **Backed up for you.** App data on the NAS and the cluster state on the
   server both need your own backups (see [docs/operations.md](docs/operations.md)).
 - **For shared machines.** It takes over the nodes' networking, turns off
@@ -161,7 +166,8 @@ Secrets stay out of the repo: `inventory.yml`, `kubeconfig`, `.ssh/`, `.secrets/
 (the age key) and public keys are gitignored, and the k3s join token never
 leaves the nodes. Site-specific values (addresses, domain) reach Flux through
 a `cluster-settings` ConfigMap that Ansible creates from `inventory.yml`, and
-manifests refer to them as `${INGRESS_IP}`, `${LB_ADDRESS_POOL}` and `${DOMAIN}`.
+manifests refer to them as `${INGRESS_IP}`, `${LB_ADDRESS_POOL}`, `${DOMAIN}`,
+`${DNS_IP}` and `${API_SERVER_IP}`.
 
 ## How it works
 
@@ -327,4 +333,10 @@ backups, troubleshooting) are in [docs/operations.md](docs/operations.md).
   tool that would roll it back, so recovery means rerunning Ansible.
 - Notifications: Flux's notification controller can post sync failures to
   Discord, Slack or a webhook.
-- Monitoring with kube-prometheus-stack (Prometheus and Grafana).
+- Monitoring with kube-prometheus-stack (Prometheus and Grafana). Its
+  Prometheus needs a policy in each namespace it scrapes.
+- Tighter egress: limit app namespaces to the internet with the private
+  ranges carved out, then by hostname with Cilium's FQDN policies or an
+  egress proxy (plain NetworkPolicy only knows addresses and ports).
+- Root squash or a separate export per app on the NAS, so a node, or a pod
+  that slips past its policies, cannot read every app's data.

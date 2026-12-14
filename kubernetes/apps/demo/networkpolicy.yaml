@@ -1,0 +1,56 @@
+# Network isolation for the demo namespace. Kubernetes allows all traffic
+# until a NetworkPolicy selects a pod; from then on only what a policy allows
+# gets through. k3s enforces these with its built-in policy controller.
+# Every app namespace starts with the same three: deny everything, allow DNS
+# lookups, allow Traefik in. Add more only for what the app needs.
+# Policies match pod (container) ports, not Service ports: whoami is 8080.
+
+# Deny all traffic in and out of every pod in the namespace.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny
+  namespace: demo
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+---
+# Let every pod resolve names with CoreDNS (service names, external hosts).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-dns
+  namespace: demo
+spec:
+  podSelector: {}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: kube-system}
+          podSelector:
+            matchLabels: {k8s-app: kube-dns}
+      ports:
+        - {protocol: UDP, port: 53}
+        - {protocol: TCP, port: 53}
+---
+# Only Traefik may reach whoami, so the app is reachable by its hostname and
+# from nothing else in the cluster. logger takes no traffic at all; its NAS
+# volume is mounted by the node, not over the pod network, so it still works.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-from-traefik
+  namespace: demo
+spec:
+  podSelector:
+    matchLabels: {app: whoami}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: traefik}
+          podSelector:
+            matchLabels: {app.kubernetes.io/name: traefik}
+      ports:
+        - {protocol: TCP, port: 8080}

@@ -266,6 +266,62 @@ address the floating IP currently maps to. Watch it change during a failover.
 A service with no endpoints means its selector matches no Ready pods: compare
 the service's `selector` with the pods' labels (`kubectl get pods --show-labels`).
 
+## Network policies
+
+Kubernetes lets any pod talk to any other pod, the LAN and the internet until
+a NetworkPolicy selects it. k3s enforces policies with its built-in
+controller (nothing to install). Each namespace here has a `networkpolicy.yaml`
+next to its app:
+
+| Namespace | In | Out |
+|---|---|---|
+| `demo` | whoami: from Traefik on 8080 | DNS only |
+| `headlamp` | from Traefik on 4466 | DNS, the API server (`API_SERVER_IP`:6443) |
+| `traefik` | 8000 and 8443 from anywhere (the front door) | anything |
+| `dns` | BIND: 53 from anywhere (your router) | anything |
+| `flux-system` | Flux's own policies, from its install manifest | anything |
+| `kube-system`, `metallb-system` | not restricted | anything |
+
+Pods in the same namespace cannot reach each other either unless a policy
+says so. Health checks still work: the kubelet calls from the pod's own node,
+which k3s always lets in. Volumes still mount: the node mounts NFS, not the pod.
+
+**Adding an app:** copy `kubernetes/apps/demo/networkpolicy.yaml` into the
+app's folder, change the namespace, the pod labels and the container port
+(not the Service port), and add rules for anything else the app must reach.
+CI fails a namespace that has no default-deny policy.
+
+Out to the internet, for an app that calls an outside API, without reaching
+the LAN, the NAS or other pods (the server and nodes are on a private range too):
+
+```yaml
+egress:
+  - to:
+      - ipBlock:
+          cidr: 0.0.0.0/0
+          except: [10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16]
+    ports:
+      - {protocol: TCP, port: 443}
+```
+
+Check the policies hold (from the logger pod, which may only use DNS):
+
+```bash
+kubectl get networkpolicy -A
+curl http://<ingress_ip>/                                            # whoami still answers through Traefik
+kubectl -n demo exec deploy/logger -- nslookup whoami.demo            # DNS allowed
+kubectl -n demo exec deploy/logger -- wget -q -T 3 -O- http://whoami  # times out: same namespace, no policy
+kubectl -n demo exec deploy/logger -- wget -q -T 3 -O- http://headlamp.headlamp  # times out
+kubectl -n demo exec deploy/logger -- sh -c 'nc -w 3 <nfs_server> 2049 </dev/null && echo open'  # no 'open': no NAS from pods
+kubectl -n demo exec deploy/logger -- wget -q -T 3 -O- http://example.com        # times out: no internet
+```
+
+A connection that times out (rather than being refused) is the sign of a
+policy drop. To find out whether a policy is the cause, list the namespace's
+policies (`kubectl -n <ns> get networkpolicy -o yaml`) and compare their pod
+selectors and ports with `kubectl -n <ns> get pods --show-labels` and the
+containers' ports.
+
 ## Storage
 
 ```bash
@@ -363,6 +419,7 @@ you still have the age key. What git cannot restore is app data on the NAS.
 | Pods stuck Pending | `kubectl describe pod`: resources, or an unbound volume |
 | Volume will not mount | `showmount -e <nas>` from the node; NAS NFS permissions ([setup.md](setup.md#6-prepare-the-nas)); csi-nfs-controller logs |
 | Site not reachable | Does the name resolve to `ingress_ip` (`nslookup app.lab.example.com`)? Does `curl http://<ingress_ip>/` answer? Then `kubectl get ingress,svc,endpointslices -n <ns>` and `kubectl logs -n traefik deploy/traefik` |
+| An app times out after adding it (or Traefik returns 504) | Its NetworkPolicies: does `allow-from-traefik` select the pod's labels and its container port? Does it need egress the policies do not allow? ([Network policies](#network-policies)) |
 | Traefik has no EXTERNAL-IP (pending) | `kubectl get ipaddresspool -n metallb-system`; is `ingress_ip` inside `lb_address_pool`? MetalLB controller logs |
 | Node lost its address | Console in; `journalctl -t netplan-safe-apply`; check its DHCP reservation in the router |
 | A change you pushed has not appeared | `flux get kustomizations`: is it at your latest commit, or failing? `flux reconcile kustomization flux-system --with-source` to sync now |

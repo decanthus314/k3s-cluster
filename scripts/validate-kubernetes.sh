@@ -9,6 +9,7 @@
 # 3. The result matches the Kubernetes and CRD schemas (kubeconform, strict).
 # 4. Every HelmRelease renders with its values, and the chart output is valid too.
 # 5. Every Secret is SOPS-encrypted, and no plain-text Secret is committed.
+# 6. Every namespace has a default-deny NetworkPolicy.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -37,7 +38,7 @@ section() { echo; echo "== $*"; }
 section "Substitution variables (from ansible/roles/flux/templates/cluster-settings.yaml.j2)"
 mapfile -t VARS < <(grep -oE '^  [A-Z_][A-Z0-9_]*:' ansible/roles/flux/templates/cluster-settings.yaml.j2 | tr -d ' :')
 for v in "${VARS[@]}"; do export "$v=placeholder-$v"; done
-export INGRESS_IP=192.0.2.10 LB_ADDRESS_POOL=192.0.2.10-192.0.2.20 DOMAIN=example.test DNS_IP=192.0.2.11
+export INGRESS_IP=192.0.2.10 LB_ADDRESS_POOL=192.0.2.10-192.0.2.20 DOMAIN=example.test DNS_IP=192.0.2.11 API_SERVER_IP=192.0.2.1
 echo "${VARS[*]}"
 
 # The Flux entry point plus every path its Kustomizations point at.
@@ -87,6 +88,25 @@ done
 while IFS= read -r f; do
   fail "$f contains a Secret but is not a *.sops.yaml file"
 done < <(grep -rlE '^kind: Secret' kubernetes --include='*.yaml' | grep -v '\.sops\.yaml$' || true)
+
+section "Every namespace has a default-deny policy"
+# A namespace with no NetworkPolicy lets every pod in the cluster in. Each
+# namespace defined here needs one that selects all its pods ({}) for Ingress
+# and allows nothing; the allow rules go in separate policies next to it.
+# Exempt, with the reason:
+#   metallb-system  the speakers use the host network, which policies do not
+#                   cover, and the controller's webhook is called by the API
+#                   server from the node; isolating it is a separate job
+NETPOL_EXEMPT=" metallb-system "
+mapfile -t NAMESPACES < <(yq -N 'select(.kind == "Namespace") | .metadata.name' "$OUT/all.yaml" | sort -u)
+for ns in "${NAMESPACES[@]}"; do
+  if [[ "$NETPOL_EXEMPT" == *" $ns "* ]]; then echo "exempt $ns"; continue; fi
+  deny=$(yq -N "select(.kind == \"NetworkPolicy\" and .metadata.namespace == \"$ns\"
+    and (.spec.podSelector | length) == 0
+    and (.spec.policyTypes // [] | contains([\"Ingress\"]))
+    and (.spec.ingress // [] | length) == 0) | .metadata.name" "$OUT/all.yaml")
+  if [ -z "$deny" ]; then fail "namespace $ns has no default-deny NetworkPolicy"; else echo "ok $ns ($deny)"; fi
+done
 
 echo
 if [ "$failed" -ne 0 ]; then echo "Validation FAILED"; exit 1; fi
